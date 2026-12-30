@@ -4,13 +4,13 @@ This card says what is active, what is next and what is not verified. The [log](
 
 ## Active
 
-Phase 4 opt-in Cloud TTS integration (`D-10`) is implemented and built on branch `feat/cloud-tts`: multi-protocol `CloudTtsProvider` (Alibaba DashScope `qwen-audio-4-tts` / `qwen3-tts-flash` Beijing & Singapore, SiliconFlow, DeepInfra, Fish Audio, StepFun, and Custom OpenAI-compatible) plus dedicated **云端 TTS** voice-mode card in Side Panel (excluded from default `auto` routing).
+Phase 4 opt-in Cloud TTS integration (`D-10`, all 5 cloud providers verified against live official docs) and cross-platform Windows / Linux local Sidecar support (`D-11`) are implemented and built on branch `feat/cloud-tts`.
 
 ## Next
 
-Owner reloads `.output/chrome-mv3/` in Chrome, selects **云端 TTS** in Side Panel Settings, enters an API key (e.g. DashScope / SiliconFlow / DeepInfra / Fish Audio / StepFun), clicks **测试并试听** and reads a page live; then confirm merging `feat/cloud-tts` into `main`.
+Owner reloads `.output/chrome-mv3/` in Chrome (on macOS or Windows/Edge), tests the updated Cloud TTS providers and cross-platform **本机加速** Sidecar presets, and confirms merging `feat/cloud-tts` into `main`.
 
 ## Not verified
 
-- Verified: `npm run test` (8 files / 30 tests), `npm run typecheck`, `npm run build`, and `npm run check`.
-- Not run: live Chrome playback against real Cloud TTS API keys (requires interactive credentials test by owner), `.github/workflows/docaxioms.yml`, and `origin/main` base comparisons (no remote configured yet).
+- Verified: `npm run test` (9 files / 36 tests), `npm run typecheck`, `npm run build`, and `npm run check`; plus owner live test of DashScope `qwen3-tts-flash` in Chrome.
+- Not run: live Chrome playback against SiliconFlow, DeepInfra, Fish Audio, and StepFun API keys (requires interactive credentials), live Windows Chrome/Edge + `Kokoro-FastAPI` execution, `.github/workflows/docaxioms.yml`, and `origin/main` base comparisons (no remote configured yet).

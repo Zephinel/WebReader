@@ -120,8 +120,8 @@ chrome.runtime.onMessage.addListener((message: RuntimeMessage, _sender, sendResp
       sidecarProvider.invalidateHealth();
       void workerClient.updateConfig(message.settings.localModels).catch(() => {});
 
-      // Release Kokoro's GPU session when explicitly switching to Sidecar or mili-tts so
-      // Apple Silicon unified memory / GPU isn't shared between two heavy TTS runtimes.
+      // Release Kokoro's GPU session when explicitly switching to Sidecar, Cloud TTS, or mili-tts so
+      // local GPU memory (Apple Silicon unified memory / Windows CUDA VRAM) isn't shared across runtimes.
       if (
         message.settings.routingMode === 'sidecar' ||
         message.settings.routingMode === 'cloud-tts' ||

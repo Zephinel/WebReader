@@ -8,9 +8,28 @@ import type {
 
 export const STORAGE_KEY = 'webreader_settings_v1';
 
+export type HostPlatform = 'macos' | 'windows' | 'linux';
+
+/**
+ * Detects the host OS safely across browser windows, MV3 service workers, offscreen documents,
+ * and Node/Vitest environments so default local Sidecar presets match the user's platform (D-11).
+ */
+export function detectHostPlatform(overrideHint?: string): HostPlatform {
+  let raw = overrideHint;
+  if (raw === undefined && typeof navigator !== 'undefined') {
+    const nav = navigator as Navigator & { userAgentData?: { platform?: string } };
+    raw = nav.userAgentData?.platform || nav.platform || nav.userAgent || '';
+  }
+  const hint = (raw ?? '').toLowerCase();
+  if (hint.includes('win')) return 'windows';
+  if (hint.includes('mac') || hint.includes('darwin')) return 'macos';
+  if (hint.includes('linux') || hint.includes('x11') || hint.includes('cros')) return 'linux';
+  return 'macos';
+}
+
 /**
  * Fast Apple Silicon M1+ preset using `mlx-audio` + `Kokoro-82M-bf16` (~4-5x real-time on M1) (D-7).
- * Enabled by default so `auto` routing seamlessly accelerates whenever the local Sidecar is running.
+ * Enabled by default on macOS so `auto` routing seamlessly accelerates whenever the local Sidecar is running.
  */
 export const MLX_KOKORO_SIDECAR_PRESET: SidecarConfig = {
   enabled: true,
@@ -31,6 +50,36 @@ export const MLX_QWEN3_SIDECAR_PRESET: SidecarConfig = {
   voice: 'Vivian',
   apiKey: '',
 };
+
+/**
+ * Default Windows / Linux local Sidecar preset targeting `Kokoro-FastAPI` (CUDA GPU or CPU ONNX)
+ * on its standard OpenAI-compatible port `127.0.0.1:8880/v1` (D-11).
+ */
+export const WINDOWS_KOKORO_SIDECAR_PRESET: SidecarConfig = {
+  enabled: true,
+  baseUrl: 'http://127.0.0.1:8880/v1',
+  model: 'kokoro',
+  voice: 'zf_xiaoxiao',
+  apiKey: '',
+};
+
+/**
+ * High-expressiveness Windows / Linux CUDA Sidecar preset targeting a local OpenAI-compatible
+ * `Qwen3-TTS-0.6B` server on `127.0.0.1:8000/v1` (D-11).
+ */
+export const WINDOWS_QWEN3_SIDECAR_PRESET: SidecarConfig = {
+  enabled: true,
+  baseUrl: 'http://127.0.0.1:8000/v1',
+  model: 'Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice',
+  voice: 'Vivian',
+  apiKey: '',
+};
+
+export function getDefaultSidecarPreset(platform: HostPlatform = detectHostPlatform()): SidecarConfig {
+  return platform === 'macos'
+    ? { ...MLX_KOKORO_SIDECAR_PRESET }
+    : { ...WINDOWS_KOKORO_SIDECAR_PRESET };
+}
 
 export const DEFAULT_LOCAL_MODELS: LocalModelsConfig = {
   miliVoice: 'suqing',
@@ -75,16 +124,18 @@ export const DEFAULT_SETTINGS: WebReaderSettings = {
   playbackRate: 1.0,
   codeBlockPolicy: 'placeholder',
   autoScroll: true,
-  sidecar: { ...MLX_KOKORO_SIDECAR_PRESET },
+  sidecar: getDefaultSidecarPreset(),
   cloudTts: { ...DEFAULT_CLOUD_TTS_CONFIG },
   localModels: { ...DEFAULT_LOCAL_MODELS },
   llm: { ...DEFAULT_LLM_CONFIG },
 };
 
-export function createRecommendedSettings(): WebReaderSettings {
+export function createRecommendedSettings(
+  platform: HostPlatform = detectHostPlatform(),
+): WebReaderSettings {
   return {
     ...DEFAULT_SETTINGS,
-    sidecar: { ...MLX_KOKORO_SIDECAR_PRESET },
+    sidecar: getDefaultSidecarPreset(platform),
     cloudTts: { ...DEFAULT_CLOUD_TTS_CONFIG },
     localModels: { ...DEFAULT_LOCAL_MODELS },
     llm: { ...DEFAULT_LLM_CONFIG },

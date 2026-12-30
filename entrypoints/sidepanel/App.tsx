@@ -23,9 +23,12 @@ import {
 import {
   createRecommendedSettings,
   DEFAULT_SETTINGS,
+  detectHostPlatform,
   mergeSettings,
   MLX_KOKORO_SIDECAR_PRESET,
   MLX_QWEN3_SIDECAR_PRESET,
+  WINDOWS_KOKORO_SIDECAR_PRESET,
+  WINDOWS_QWEN3_SIDECAR_PRESET,
 } from '../../src/shared/storage';
 import type {
   CloudTtsPresetId,
@@ -205,7 +208,11 @@ async function playPreviewAudio(buffer: ArrayBuffer): Promise<void> {
 }
 
 export function App() {
+  const hostPlatform = detectHostPlatform();
   const [tab, setTab] = createSignal<'reader' | 'settings'>('reader');
+  const [sidecarPlatformTab, setSidecarPlatformTab] = createSignal<'macos' | 'windows'>(
+    hostPlatform === 'macos' ? 'macos' : 'windows',
+  );
   const [showLlmSettings, setShowLlmSettings] = createSignal(false);
   const [showAdvanced, setShowAdvanced] = createSignal(false);
   const [visibleBlockLimit, setVisibleBlockLimit] = createSignal(INITIAL_VISIBLE_BLOCKS);
@@ -462,11 +469,14 @@ export function App() {
       return preset.voices.filter((v) => !v.id.includes('_v'));
     }
     if (preset.id === 'deepinfra') {
+      if (model.includes('mimo')) {
+        return preset.voices.filter((v) => v.label.includes('MiMo'));
+      }
       if (model.includes('qwen')) {
-        return preset.voices.filter((v) => !/^(zf_|zm_|af_|am_)/.test(v.id));
+        return preset.voices.filter((v) => v.label.includes('Qwen3'));
       }
       if (model.includes('kokoro')) {
-        return preset.voices.filter((v) => /^(zf_|zm_|af_|am_)/.test(v.id));
+        return preset.voices.filter((v) => v.label.includes('Kokoro'));
       }
     }
     return preset.voices;
@@ -1160,7 +1170,7 @@ export function App() {
               </Show>
             </div>
 
-            {/* 本机 Mac 加速 */}
+            {/* 本机加速（跨平台 macOS MLX / Windows·Linux CUDA & CPU） */}
             <div
               class={[
                 'rounded-xl border p-3 transition',
@@ -1177,9 +1187,11 @@ export function App() {
                 class="flex w-full items-center justify-between gap-2 text-left"
               >
                 <div>
-                  <div class="font-medium text-zinc-100">本机 Mac 加速</div>
+                  <div class="font-medium text-zinc-100">本机加速</div>
                   <p class="mt-0.5 text-[11px] text-zinc-400">
-                    mlx-audio · 默认 M1 极速 Kokoro，零停顿
+                    {hostPlatform === 'macos'
+                      ? 'macOS mlx-audio · Apple Silicon 极速零停顿'
+                      : 'Windows / Linux · Kokoro-FastAPI (CUDA/CPU) 零停顿'}
                   </p>
                 </div>
                 <span
@@ -1352,9 +1364,12 @@ export function App() {
                           const preset = activeCloudTtsPreset();
                           let nextVoice = settings().cloudTts.voice;
                           if (preset.id === 'deepinfra') {
-                            if (val.toLowerCase().includes('qwen') && /^(zf_|zm_|af_|am_)/.test(nextVoice)) {
+                            const lower = val.toLowerCase();
+                            if (lower.includes('mimo')) {
+                              nextVoice = '冰糖';
+                            } else if (lower.includes('qwen')) {
                               nextVoice = 'Vivian';
-                            } else if (val.toLowerCase().includes('kokoro') && !/^(zf_|zm_|af_|am_)/.test(nextVoice)) {
+                            } else if (lower.includes('kokoro')) {
                               nextVoice = 'zf_xiaoxiao';
                             }
                           } else if (preset.id === 'dashscope-cn' || preset.id === 'dashscope-intl') {
@@ -1501,44 +1516,139 @@ export function App() {
 
               <Show when={settings().routingMode === 'sidecar'}>
                 <div class="space-y-2.5">
-                  <div class="grid grid-cols-2 gap-2">
+                  <div class="flex rounded-lg border border-zinc-800 bg-zinc-900/70 p-0.5 text-[11px]">
                     <button
                       type="button"
-                      onClick={() =>
-                        void patchSettings({ sidecar: { ...MLX_KOKORO_SIDECAR_PRESET } })
-                      }
+                      onClick={() => setSidecarPlatformTab('macos')}
                       class={[
-                        'rounded-lg border px-2.5 py-2 text-left transition',
+                        'flex-1 rounded-md py-1 transition',
                         {
-                          'border-emerald-500/60 bg-emerald-500/12 text-emerald-200':
-                            activeSidecarPreset() === 'kokoro',
-                          'border-zinc-800 bg-zinc-900/60 text-zinc-300 hover:border-zinc-700':
-                            activeSidecarPreset() !== 'kokoro',
+                          'bg-zinc-800 font-medium text-white': sidecarPlatformTab() === 'macos',
+                          'text-zinc-400 hover:text-zinc-200': sidecarPlatformTab() !== 'macos',
                         },
                       ]}
                     >
-                      <div class="font-medium">极速流畅（推荐）</div>
-                      <div class="mt-0.5 text-[10px] opacity-75">Kokoro-82M · M1 4×实时</div>
+                      macOS (MLX)
                     </button>
                     <button
                       type="button"
-                      onClick={() =>
-                        void patchSettings({ sidecar: { ...MLX_QWEN3_SIDECAR_PRESET } })
-                      }
+                      onClick={() => setSidecarPlatformTab('windows')}
                       class={[
-                        'rounded-lg border px-2.5 py-2 text-left transition',
+                        'flex-1 rounded-md py-1 transition',
                         {
-                          'border-amber-500/60 bg-amber-500/12 text-amber-200':
-                            activeSidecarPreset() === 'qwen3',
-                          'border-zinc-800 bg-zinc-900/60 text-zinc-300 hover:border-zinc-700':
-                            activeSidecarPreset() !== 'qwen3',
+                          'bg-zinc-800 font-medium text-white': sidecarPlatformTab() === 'windows',
+                          'text-zinc-400 hover:text-zinc-200': sidecarPlatformTab() !== 'windows',
                         },
                       ]}
                     >
-                      <div class="font-medium">高表现力</div>
-                      <div class="mt-0.5 text-[10px] opacity-75">Qwen3-TTS · Pro/Max</div>
+                      Windows / Linux
                     </button>
                   </div>
+
+                  <Show
+                    when={sidecarPlatformTab() === 'macos'}
+                    fallback={
+                      <div class="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void patchSettings({ sidecar: { ...WINDOWS_KOKORO_SIDECAR_PRESET } });
+                            probeSidecar(WINDOWS_KOKORO_SIDECAR_PRESET);
+                          }}
+                          class={[
+                            'rounded-lg border px-2.5 py-2 text-left transition',
+                            {
+                              'border-emerald-500/60 bg-emerald-500/12 text-emerald-200':
+                                activeSidecarPreset() === 'kokoro' &&
+                                settings().sidecar.baseUrl.includes('8880'),
+                              'border-zinc-800 bg-zinc-900/60 text-zinc-300 hover:border-zinc-700':
+                                !(
+                                  activeSidecarPreset() === 'kokoro' &&
+                                  settings().sidecar.baseUrl.includes('8880')
+                                ),
+                            },
+                          ]}
+                        >
+                          <div class="font-medium">极速流畅（推荐）</div>
+                          <div class="mt-0.5 text-[10px] opacity-75">
+                            Kokoro-FastAPI · :8880
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void patchSettings({ sidecar: { ...WINDOWS_QWEN3_SIDECAR_PRESET } });
+                            probeSidecar(WINDOWS_QWEN3_SIDECAR_PRESET);
+                          }}
+                          class={[
+                            'rounded-lg border px-2.5 py-2 text-left transition',
+                            {
+                              'border-amber-500/60 bg-amber-500/12 text-amber-200':
+                                activeSidecarPreset() === 'qwen3' &&
+                                !settings().sidecar.model.toLowerCase().includes('mlx'),
+                              'border-zinc-800 bg-zinc-900/60 text-zinc-300 hover:border-zinc-700':
+                                !(
+                                  activeSidecarPreset() === 'qwen3' &&
+                                  !settings().sidecar.model.toLowerCase().includes('mlx')
+                                ),
+                            },
+                          ]}
+                        >
+                          <div class="font-medium">高表现力</div>
+                          <div class="mt-0.5 text-[10px] opacity-75">Qwen3-TTS · CUDA :8000</div>
+                        </button>
+                      </div>
+                    }
+                  >
+                    <div class="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void patchSettings({ sidecar: { ...MLX_KOKORO_SIDECAR_PRESET } });
+                          probeSidecar(MLX_KOKORO_SIDECAR_PRESET);
+                        }}
+                        class={[
+                          'rounded-lg border px-2.5 py-2 text-left transition',
+                          {
+                            'border-emerald-500/60 bg-emerald-500/12 text-emerald-200':
+                              activeSidecarPreset() === 'kokoro' &&
+                              settings().sidecar.model.toLowerCase().includes('mlx'),
+                            'border-zinc-800 bg-zinc-900/60 text-zinc-300 hover:border-zinc-700':
+                              !(
+                                activeSidecarPreset() === 'kokoro' &&
+                                settings().sidecar.model.toLowerCase().includes('mlx')
+                              ),
+                          },
+                        ]}
+                      >
+                        <div class="font-medium">极速流畅（推荐）</div>
+                        <div class="mt-0.5 text-[10px] opacity-75">Kokoro-82M · M1 4×实时</div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void patchSettings({ sidecar: { ...MLX_QWEN3_SIDECAR_PRESET } });
+                          probeSidecar(MLX_QWEN3_SIDECAR_PRESET);
+                        }}
+                        class={[
+                          'rounded-lg border px-2.5 py-2 text-left transition',
+                          {
+                            'border-amber-500/60 bg-amber-500/12 text-amber-200':
+                              activeSidecarPreset() === 'qwen3' &&
+                              settings().sidecar.model.toLowerCase().includes('mlx'),
+                            'border-zinc-800 bg-zinc-900/60 text-zinc-300 hover:border-zinc-700':
+                              !(
+                                activeSidecarPreset() === 'qwen3' &&
+                                settings().sidecar.model.toLowerCase().includes('mlx')
+                              ),
+                          },
+                        ]}
+                      >
+                        <div class="font-medium">高表现力</div>
+                        <div class="mt-0.5 text-[10px] opacity-75">Qwen3-TTS · Pro/Max</div>
+                      </button>
+                    </div>
+                  </Show>
 
                   <label class="block space-y-1">
                     <span class="text-[11px] text-zinc-400">本机音色</span>
@@ -1556,6 +1666,30 @@ export function App() {
                       </For>
                     </select>
                   </label>
+
+                  <Show when={!sidecarOnline()}>
+                    <div class="space-y-1 rounded-lg border border-zinc-800/80 bg-zinc-950/70 px-2.5 py-2 text-[10px] text-zinc-400">
+                      <Show
+                        when={sidecarPlatformTab() === 'macos'}
+                        fallback={
+                          <>
+                            <p class="text-zinc-300">Windows / Linux 快速启动本机 Kokoro-FastAPI：</p>
+                            <code class="block overflow-x-auto rounded bg-zinc-900 px-2 py-1 font-mono text-[10px] text-amber-200/90">
+                              docker run --gpus all -p 8880:8880 ghcr.io/remsky/kokoro-fastapi-gpu:latest
+                            </code>
+                            <p class="text-zinc-500">
+                              无 NVIDIA 显卡可改用 <code class="font-mono">kokoro-fastapi-cpu:latest</code>，或运行仓库内的 <code class="font-mono">scripts\start-sidecar-windows.ps1</code>。
+                            </p>
+                          </>
+                        }
+                      >
+                        <p class="text-zinc-300">macOS Apple Silicon 快速启动本机 mlx-audio：</p>
+                        <code class="block overflow-x-auto rounded bg-zinc-900 px-2 py-1 font-mono text-[10px] text-amber-200/90">
+                          python -m mlx_audio.server --host 127.0.0.1 --port 8000
+                        </code>
+                      </Show>
+                    </div>
+                  </Show>
                 </div>
               </Show>
 
@@ -2097,7 +2231,11 @@ export function App() {
                           sidecar: { ...settings().sidecar, baseUrl: e.currentTarget.value },
                         })
                       }
-                      placeholder="http://127.0.0.1:8000/v1"
+                      placeholder={
+                        hostPlatform === 'macos'
+                          ? 'http://127.0.0.1:8000/v1'
+                          : 'http://127.0.0.1:8880/v1'
+                      }
                       class="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-zinc-100"
                     />
                   </label>

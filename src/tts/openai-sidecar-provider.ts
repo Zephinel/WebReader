@@ -17,7 +17,11 @@ export async function testSidecarConnection(
 ): Promise<SidecarHealthResult> {
   const baseUrl = normalizeBaseUrl(config.baseUrl);
   if (!baseUrl) {
-    return { ok: false, message: '请输入 Sidecar Base URL（例如 http://127.0.0.1:8000/v1）', latencyMs: 0 };
+    return {
+      ok: false,
+      message: '请输入 Sidecar Base URL（macOS 默认 http://127.0.0.1:8000/v1，Windows 默认 http://127.0.0.1:8880/v1）',
+      latencyMs: 0,
+    };
   }
 
   const startedAt = Date.now();
@@ -67,7 +71,8 @@ export async function testSidecarConnection(
 
 /**
  * Tier 1 TTS provider calling any OpenAI-compatible `/v1/audio/speech` server,
- * including Apple Silicon `mlx-audio` running `Qwen3-TTS-0.6B`, OmniVoice, or VoxCPM2 (D-4, D-6).
+ * including Apple Silicon `mlx-audio`, Windows/Linux `Kokoro-FastAPI` (CUDA/CPU),
+ * `Qwen3-TTS`, `OmniVoice`, or `VoxCPM2` (D-4, D-6, D-11).
  */
 export class OpenAiSidecarProvider implements TtsProvider {
   readonly id = 'sidecar' as const;
@@ -121,11 +126,11 @@ export class OpenAiSidecarProvider implements TtsProvider {
     }
 
     const model = config.model || 'tts-1';
-    const isKokoro = model.toLowerCase().includes('kokoro');
+    const lowerModel = model.toLowerCase();
+    const isKokoro = lowerModel.includes('kokoro');
+    const isMlxKokoro = isKokoro && lowerModel.includes('mlx');
     let voice = opts.voice || config.voice || (isKokoro ? 'zf_xiaoxiao' : 'Vivian');
 
-    // Kokoro requires matching lang_code (`z` for Mandarin, `a` for American English)
-    // and pairs best with an English voice on pure English chunks.
     const bodyPayload: Record<string, unknown> = {
       model,
       input: chunk.text,
@@ -135,12 +140,16 @@ export class OpenAiSidecarProvider implements TtsProvider {
     };
 
     if (isKokoro) {
+      // Both Apple Silicon `mlx-audio` and Windows/Linux `Kokoro-FastAPI` pair best with an English
+      // voice (`af_heart`) on pure English chunks; `mlx-audio` additionally requires `lang_code`.
       if (chunk.lang === 'en') {
-        bodyPayload.lang_code = 'a';
         if (/^z[fm]_/.test(voice)) {
           bodyPayload.voice = 'af_heart';
         }
-      } else {
+        if (isMlxKokoro) {
+          bodyPayload.lang_code = 'a';
+        }
+      } else if (isMlxKokoro) {
         bodyPayload.lang_code = 'z';
       }
     }

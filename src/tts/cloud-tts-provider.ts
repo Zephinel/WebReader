@@ -146,22 +146,28 @@ export class CloudTtsProvider implements TtsProvider {
     }
 
     const voice = formatOpenAiVoice(cfg);
+    const model = cfg.model.trim();
     const isStepFun = cfg.presetId === 'stepfun';
+    const isDeepInfraNonKokoro =
+      cfg.presetId === 'deepinfra' && !model.toLowerCase().includes('kokoro');
     const speed = isStepFun
       ? Math.min(2.0, Math.max(0.5, opts.rate || 1.0))
       : Math.min(4.0, Math.max(0.25, opts.rate || 1.0));
     const payload: Record<string, unknown> = {
-      model: cfg.model.trim(),
+      model,
       input: chunk.text,
       response_format: 'mp3',
-      speed,
     };
+    if (!isDeepInfraNonKokoro) {
+      payload.speed = speed;
+    }
     if (voice) {
       payload.voice = voice;
     }
-    // StepFun `stepaudio-3-tts` defaults `language` to English when omitted; pass explicit language hint.
+    // StepFun official `POST /v1/audio/speech` has no top-level `language` field,
+    // and recommends `text_normalization: 'enhanced'` for reading numbers/dates/symbols cleanly.
     if (isStepFun) {
-      payload.language = chunk.lang === 'en' ? 'en' : 'zh';
+      payload.text_normalization = 'enhanced';
     }
 
     const res = await this.fetchImpl(url, {
@@ -174,7 +180,7 @@ export class CloudTtsProvider implements TtsProvider {
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
       throw new Error(
-        `云端 TTS 请求失败 (HTTP ${res.status}${errText ? `: ${errText.slice(0, 100)}` : ''})`,
+        `云端 TTS 请求失败 (HTTP ${res.status}${errText ? `: ${errText.slice(0, 260)}` : ''})`,
       );
     }
 
@@ -299,18 +305,27 @@ export class CloudTtsProvider implements TtsProvider {
     opts: SynthesizeOptions,
   ): Promise<AudioPayload> {
     const url = normalizeUrl(cfg.baseUrl);
+    const model = cfg.model.trim() || 's3-pro';
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${cfg.apiKey.trim()}`,
-      model: cfg.model.trim() || 's3-pro',
+      model,
     };
 
     const body: Record<string, unknown> = {
       text: chunk.text,
       format: 'mp3',
+      normalize: true,
+      latency: 'balanced',
     };
     if (cfg.voice.trim()) {
       body.reference_id = cfg.voice.trim();
+    }
+    // Fish Audio `ProsodyControl` accepts speed in [0.5, 2.0] on paid models, whereas
+    // free developer tiers (`s3-pro-free`, `s2.1-pro-free`) return HTTP 400 on custom speed.
+    const clampedSpeed = Math.min(2.0, Math.max(0.5, opts.rate || 1.0));
+    if (!model.toLowerCase().endsWith('-free') && Math.abs(clampedSpeed - 1.0) > 0.01) {
+      body.prosody = { speed: clampedSpeed };
     }
 
     const res = await this.fetchImpl(url, {
@@ -323,7 +338,7 @@ export class CloudTtsProvider implements TtsProvider {
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
       throw new Error(
-        `Fish Audio 请求失败 (HTTP ${res.status}${errText ? `: ${errText.slice(0, 100)}` : ''})`,
+        `Fish Audio 请求失败 (HTTP ${res.status}${errText ? `: ${errText.slice(0, 260)}` : ''})`,
       );
     }
 
