@@ -546,7 +546,11 @@ export default defineBackground(() => {
           const tabId = await resolveTargetTabId(sender);
           if (tabId === null) return { ok: false };
           const session = getSession(tabId);
-          if (session.snapshot.status === 'paused') {
+          const needsReroute =
+            session.snapshot.routingMode !== 'auto' &&
+            session.snapshot.activeEngine !== null &&
+            session.snapshot.activeEngine !== session.snapshot.routingMode;
+          if (session.snapshot.status === 'paused' && !needsReroute) {
             session.snapshot = { ...session.snapshot, status: 'playing' };
             await chrome.runtime.sendMessage({ type: 'OFFSCREEN_RESUME' } satisfies RuntimeMessage).catch(() => {});
             await broadcastState(tabId);
@@ -669,9 +673,10 @@ export default defineBackground(() => {
             // If playback is currently active and the user switched mode/engine/voice,
             // debounce rapid clicks (260ms) so fast toggling doesn't pile up heavy generations,
             // while showing immediate switching feedback.
+            const engineChanged = didEngineConfigChange(prev, settings);
             const isLivePlayback =
               session.snapshot.status === 'playing' || session.snapshot.status === 'loading';
-            if (isLivePlayback && didEngineConfigChange(prev, settings)) {
+            if (isLivePlayback && engineChanged) {
               const switchNotice = createSwitchingNotice(settings.routingMode, settings);
               session.snapshot = withNotice(session.snapshot, switchNotice);
               await broadcastState(tabId);
@@ -695,7 +700,26 @@ export default defineBackground(() => {
               return { ok: true, settings };
             }
 
-            if (routingChanged || chunksChanged) {
+            let noticeCleared = false;
+            if (engineChanged && session.snapshot.notice?.kind === 'warning') {
+              const cloudJustConfigured =
+                settings.routingMode === 'cloud-tts' &&
+                Boolean(settings.cloudTts.apiKey.trim()) &&
+                !prev.cloudTts.apiKey.trim();
+              session.snapshot = withNotice(
+                session.snapshot,
+                cloudJustConfigured
+                  ? {
+                      kind: 'success',
+                      text: '云端 TTS 已配置完成，点击朗读即可生效',
+                      expiresAt: Date.now() + 2600,
+                    }
+                  : null,
+              );
+              noticeCleared = true;
+            }
+
+            if (routingChanged || chunksChanged || noticeCleared) {
               await broadcastState(tabId);
             }
           }

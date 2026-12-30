@@ -215,8 +215,10 @@ export class CloudTtsProvider implements TtsProvider {
 
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
+      const regionHint =
+        res.status === 401 ? '（百炼国内北京区与新加坡国际区 API Key 不通用）' : '';
       throw new Error(
-        `阿里云百炼 TTS 请求失败 (HTTP ${res.status}${errText ? `: ${errText.slice(0, 100)}` : ''})`,
+        `阿里云百炼 TTS 请求失败 (HTTP ${res.status}${regionHint}${errText ? `: ${errText.slice(0, 120)}` : ''})`,
       );
     }
 

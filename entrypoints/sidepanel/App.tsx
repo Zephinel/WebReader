@@ -1414,30 +1414,26 @@ export function App() {
                     </label>
                   </Show>
 
-                  <div class="flex items-center gap-2 pt-0.5">
-                    <button
-                      type="button"
-                      disabled={testingCloudTts()}
-                      onClick={() => void runCloudTtsTest()}
-                      class="rounded-lg border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-[11px] font-medium text-zinc-100 transition hover:bg-zinc-700 disabled:opacity-50"
-                    >
-                      {testingCloudTts() ? '合成试听中…' : '测试并试听'}
-                    </button>
-                    <Show when={cloudTtsTest()}>
-                      {(res) => (
-                        <span
-                          class={[
-                            'min-w-0 flex-1 truncate text-[11px]',
-                            {
-                              'text-emerald-400': res().ok,
-                              'text-red-400': !res().ok,
-                            },
-                          ]}
-                          title={res().message}
-                        >
-                          {res().message}
+                  <div class="space-y-1.5 pt-0.5">
+                    <div class="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={testingCloudTts()}
+                        onClick={() => void runCloudTtsTest()}
+                        class="shrink-0 rounded-lg border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-[11px] font-medium text-zinc-100 transition hover:bg-zinc-700 disabled:opacity-50"
+                      >
+                        {testingCloudTts() ? '合成试听中…' : '测试并试听'}
+                      </button>
+                      <Show when={cloudTtsTest()?.ok}>
+                        <span class="min-w-0 flex-1 truncate text-[11px] text-emerald-400">
+                          {cloudTtsTest()?.message}
                         </span>
-                      )}
+                      </Show>
+                    </div>
+                    <Show when={cloudTtsTest() && !cloudTtsTest()?.ok}>
+                      <p class="break-words text-[11px] leading-snug text-red-400">
+                        {cloudTtsTest()?.message}
+                      </p>
                     </Show>
                   </div>
                 </div>
