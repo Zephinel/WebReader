@@ -52,6 +52,27 @@ export default defineBackground(() => {
   let offscreenCreating: Promise<void> | null = null;
   let hydrated = false;
   let rerouteTimer: ReturnType<typeof setTimeout> | null = null;
+  let persistTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function toContentSnapshot(snapshot: PlaybackSnapshot): PlaybackSnapshot {
+    // Webpage FloatingPlayer only renders title, progress counts, engine badge, and notices —
+    // never ship hundreds of KB of document blocks / chunks to the webpage main thread.
+    return {
+      ...snapshot,
+      document: snapshot.document
+        ? {
+            title: snapshot.document.title,
+            url: snapshot.document.url,
+            byline: snapshot.document.byline,
+            blocks: [],
+          }
+        : null,
+      chunks: [],
+      totalChunks: snapshot.chunks.length,
+      skippedBlockIds: [],
+      refinements: {},
+    };
+  }
 
   function clearPendingReroute(): void {
     if (rerouteTimer !== null) {
@@ -133,12 +154,25 @@ export default defineBackground(() => {
     await offscreenCreating;
   }
 
+  function schedulePersistSessionState(): void {
+    if (!chrome.storage?.session) return;
+    if (persistTimer !== null) return;
+    persistTimer = setTimeout(() => {
+      persistTimer = null;
+      void persistSessionState();
+    }, 350);
+  }
+
   async function broadcastState(tabId: number): Promise<void> {
-    await persistSessionState();
+    schedulePersistSessionState();
     const { snapshot } = getSession(tabId);
-    const msg: RuntimeMessage = { type: 'STATE_UPDATED', snapshot };
-    chrome.tabs.sendMessage(tabId, msg).catch(() => {});
-    chrome.runtime.sendMessage(msg).catch(() => {});
+    const contentMsg: RuntimeMessage = {
+      type: 'STATE_UPDATED',
+      snapshot: toContentSnapshot(snapshot),
+    };
+    const fullMsg: RuntimeMessage = { type: 'STATE_UPDATED', snapshot };
+    chrome.tabs.sendMessage(tabId, contentMsg).catch(() => {});
+    chrome.runtime.sendMessage(fullMsg).catch(() => {});
   }
 
   async function ensureReaderInjected(tabId: number): Promise<void> {

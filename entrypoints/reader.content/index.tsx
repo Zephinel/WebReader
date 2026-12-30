@@ -19,7 +19,6 @@ function ensureHighlightStyles(): void {
   style.textContent = `
     [${BLOCK_ATTR}].webreader-readable {
       cursor: pointer;
-      transition: background-color 140ms ease, box-shadow 140ms ease;
     }
     [${BLOCK_ATTR}].webreader-readable:hover {
       background-color: rgba(245, 158, 11, 0.08);
@@ -49,6 +48,7 @@ export default defineContentScript({
     let lastHighlightedEl: Element | null = null;
     let lastHighlightedBlockId: string | null = null;
     let markedReadableEls: Element[] = [];
+    let blockElMap = new Map<string, Element>();
     let pendingStartTimer: ReturnType<typeof setTimeout> | null = null;
     let pendingClearTimer: ReturnType<typeof setTimeout> | null = null;
     let closedAt = 0;
@@ -69,20 +69,29 @@ export default defineContentScript({
         el.classList.remove('webreader-readable');
       }
       markedReadableEls = [];
+      blockElMap.clear();
     };
 
     const markExtractedBlocks = (blockIds: string[]) => {
       ensureHighlightStyles();
       clearHighlights();
-      const next: Element[] = [];
-      for (const id of blockIds) {
-        const el = document.querySelector(`[${BLOCK_ATTR}="${CSS.escape(id)}"]`);
-        if (el) {
-          el.classList.add('webreader-readable');
-          next.push(el);
+      // Single DOM pass instead of N separate querySelector() scans across large pages.
+      const idSet = new Set(blockIds);
+      const nextMap = new Map<string, Element>();
+      const nextEls: Element[] = [];
+      const tagged = document.querySelectorAll(`[${BLOCK_ATTR}]`);
+      for (const el of tagged) {
+        const id = el.getAttribute(BLOCK_ATTR);
+        if (id && idSet.has(id)) {
+          nextMap.set(id, el);
+          nextEls.push(el);
         }
       }
-      markedReadableEls = next;
+      for (const el of nextEls) {
+        el.classList.add('webreader-readable');
+      }
+      blockElMap = nextMap;
+      markedReadableEls = nextEls;
     };
 
     const highlightBlock = (blockId: string | null) => {
@@ -94,7 +103,8 @@ export default defineContentScript({
       }
       lastHighlightedBlockId = blockId;
       if (!blockId) return;
-      const target = document.querySelector(`[${BLOCK_ATTR}="${CSS.escape(blockId)}"]`);
+      const target =
+        blockElMap.get(blockId) ?? document.querySelector(`[${BLOCK_ATTR}="${CSS.escape(blockId)}"]`);
       if (!target) return;
       target.classList.add('webreader-active');
       lastHighlightedEl = target;

@@ -1,4 +1,4 @@
-import { createSignal, For, onSettled, Show } from 'solid-js';
+import { createMemo, createSignal, For, onSettled, Show } from 'solid-js';
 import {
   downloadChromeAiModel,
   refineDocumentBlocks,
@@ -95,6 +95,54 @@ const INITIAL_MODEL_STATUSES: LocalModelStatusMap = {
 
 const QUICK_RATES = [1.0, 1.25, 1.5, 1.75] as const;
 const CUSTOM_MODEL_SENTINEL = '__custom__';
+const INITIAL_VISIBLE_BLOCKS = 80;
+const VISIBLE_BLOCKS_STEP = 120;
+
+function isSameDocument(
+  a: PlaybackSnapshot['document'],
+  b: PlaybackSnapshot['document'],
+): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  if (a.url !== b.url || a.title !== b.title || a.blocks.length !== b.blocks.length) {
+    return false;
+  }
+  const len = a.blocks.length;
+  if (len === 0) return true;
+  return (
+    a.blocks[0]?.id === b.blocks[0]?.id &&
+    a.blocks[len - 1]?.id === b.blocks[len - 1]?.id &&
+    a.blocks[0]?.text === b.blocks[0]?.text
+  );
+}
+
+function sameStringArray(a: string[], b: string[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function mergeSnapshotPreservingDoc(
+  prev: PlaybackSnapshot,
+  next: PlaybackSnapshot,
+): PlaybackSnapshot {
+  const sameDoc = isSameDocument(prev.document, next.document);
+  const sameSkipped = sameStringArray(prev.skippedBlockIds, next.skippedBlockIds);
+  const sameRefinementStatus =
+    prev.refinementStatus === next.refinementStatus &&
+    Object.keys(prev.refinements).length === Object.keys(next.refinements).length;
+
+  if (!sameDoc && !sameSkipped && !sameRefinementStatus) return next;
+  return {
+    ...next,
+    document: sameDoc ? prev.document : next.document,
+    skippedBlockIds: sameSkipped ? prev.skippedBlockIds : next.skippedBlockIds,
+    refinements: sameDoc && sameRefinementStatus ? prev.refinements : next.refinements,
+  };
+}
 
 async function ensureRemoteOriginPermission(baseUrl: string): Promise<boolean> {
   if (typeof chrome === 'undefined' || !chrome.permissions?.request) return true;
@@ -120,6 +168,8 @@ export function App() {
   const [tab, setTab] = createSignal<'reader' | 'settings'>('reader');
   const [showLlmSettings, setShowLlmSettings] = createSignal(false);
   const [showAdvanced, setShowAdvanced] = createSignal(false);
+  const [visibleBlockLimit, setVisibleBlockLimit] = createSignal(INITIAL_VISIBLE_BLOCKS);
+  const [hideSkipped, setHideSkipped] = createSignal(false);
   const [snapshot, setSnapshot] = createSignal<PlaybackSnapshot>(EMPTY_SNAPSHOT);
   const [settings, setSettings] = createSignal<WebReaderSettings>(DEFAULT_SETTINGS);
   const [modelStatuses, setModelStatuses] = createSignal<LocalModelStatusMap>(INITIAL_MODEL_STATUSES);
@@ -264,20 +314,28 @@ export function App() {
 
     void eagerSessionPromise.then((cached) => {
       if (cached && !resolvedFromBackground) {
-        setSnapshot((prev) => ({ ...prev, ...cached }));
+        setSnapshot((prev) => mergeSnapshotPreservingDoc(prev, { ...prev, ...cached }));
       }
     });
 
     void eagerStatePromise.then((res) => {
       resolvedFromBackground = true;
-      if (res?.snapshot) setSnapshot(res.snapshot);
+      if (res?.snapshot) {
+        setSnapshot((prev) => mergeSnapshotPreservingDoc(prev, res.snapshot!));
+      }
       if (res?.settings) setSettings(res.settings);
     });
 
     const onMessage = (message: RuntimeMessage) => {
       if (message.type === 'STATE_UPDATED') {
         resolvedFromBackground = true;
-        setSnapshot(message.snapshot);
+        setSnapshot((prev) => {
+          const sameDoc = isSameDocument(prev.document, message.snapshot.document);
+          if (!sameDoc) {
+            setVisibleBlockLimit(INITIAL_VISIBLE_BLOCKS);
+          }
+          return mergeSnapshotPreservingDoc(prev, message.snapshot);
+        });
       } else if (message.type === 'MODEL_STATUS_UPDATED') {
         setModelStatuses(message.statuses);
       }
@@ -287,7 +345,28 @@ export function App() {
   });
 
   const isPlaying = () => snapshot().status === 'playing' || snapshot().status === 'loading';
-  const skippedSet = () => new Set(snapshot().skippedBlockIds);
+  const skippedSet = createMemo(() => new Set(snapshot().skippedBlockIds));
+  const filteredBlocks = createMemo(() => {
+    const blocks = snapshot().document?.blocks ?? [];
+    if (!hideSkipped()) return blocks;
+    const skipped = skippedSet();
+    return blocks.filter((b) => !skipped.has(b.id));
+  });
+  const effectiveVisibleLimit = createMemo(() => {
+    const list = filteredBlocks();
+    const limit = visibleBlockLimit();
+    const activeId = snapshot().currentBlockId;
+    if (!activeId) return limit;
+    const activeIdx = list.findIndex((b) => b.id === activeId);
+    if (activeIdx >= limit) return activeIdx + 40;
+    return limit;
+  });
+  const visibleBlocks = createMemo(() =>
+    filteredBlocks().slice(0, effectiveVisibleLimit()),
+  );
+  const remainingBlockCount = createMemo(() =>
+    Math.max(0, filteredBlocks().length - visibleBlocks().length),
+  );
   const miliStatus = () => modelStatuses()['mili-tts'];
   const kokoroStatus = () => modelStatuses().kokoro;
   const sidecarOnline = () => Boolean(sidecarTest()?.ok);
@@ -608,20 +687,48 @@ export function App() {
           >
             {(doc) => (
               <>
-                <div class="pb-1">
-                  <h2 class="text-sm font-semibold text-white">{doc().title}</h2>
-                  <Show when={doc().byline}>
-                    <p class="mt-0.5 text-[11px] text-zinc-400">{doc().byline}</p>
+                <div class="flex items-start justify-between gap-2 pb-1">
+                  <div class="min-w-0">
+                    <h2 class="text-sm font-semibold text-white">{doc().title}</h2>
+                    <Show when={doc().byline}>
+                      <p class="mt-0.5 text-[11px] text-zinc-400">{doc().byline}</p>
+                    </Show>
+                  </div>
+                  <Show when={skippedSet().size > 0}>
+                    <button
+                      type="button"
+                      onClick={() => setHideSkipped((v) => !v)}
+                      class={[
+                        'shrink-0 rounded-md border px-2 py-0.5 text-[10px] transition',
+                        {
+                          'border-amber-500/50 bg-amber-500/15 text-amber-200': hideSkipped(),
+                          'border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-zinc-200':
+                            !hideSkipped(),
+                        },
+                      ]}
+                    >
+                      {hideSkipped()
+                        ? `已隐藏 ${skippedSet().size} 段`
+                        : `隐藏已过滤 (${skippedSet().size})`}
+                    </button>
                   </Show>
                 </div>
 
-                <For each={doc().blocks}>
+                <For each={visibleBlocks()}>
                   {(block) => {
                     const refinement = () => snapshot().refinements?.[block.id];
+                    const displayText =
+                      block.isTable && block.text.length > 260
+                        ? `${block.text.slice(0, 260)}…`
+                        : block.text;
                     return (
                       <div
+                        style={{
+                          'content-visibility': 'auto',
+                          'contain-intrinsic-size': 'auto 68px',
+                        }}
                         class={[
-                          'group flex items-start gap-2 rounded-xl border p-2.5 text-xs leading-relaxed transition',
+                          'group flex items-start gap-2 rounded-xl border p-2.5 text-xs leading-relaxed',
                           {
                             'border-amber-500/70 bg-amber-500/12 text-white': snapshot().currentBlockId === block.id,
                             'border-zinc-800/80 bg-zinc-900/60 text-zinc-300 hover:border-zinc-700':
@@ -659,7 +766,7 @@ export function App() {
                               AI 口语摘要
                             </span>
                           </Show>
-                          {block.text}
+                          {displayText}
                           <Show when={refinement()?.action === 'rewrite' && refinement()?.spokenText}>
                             <p class="mt-1.5 rounded-lg border border-emerald-500/25 bg-emerald-950/40 px-2 py-1 text-[11px] text-emerald-200">
                               朗读版：{refinement()?.spokenText}
@@ -683,6 +790,25 @@ export function App() {
                     );
                   }}
                 </For>
+
+                <Show when={remainingBlockCount() > 0}>
+                  <div class="flex items-center justify-center gap-2 pt-2 pb-12">
+                    <button
+                      type="button"
+                      onClick={() => setVisibleBlockLimit((n) => n + VISIBLE_BLOCKS_STEP)}
+                      class="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-[11px] text-zinc-300 hover:border-zinc-700 hover:text-white"
+                    >
+                      加载更多（剩余 {remainingBlockCount()} 段）
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setVisibleBlockLimit(filteredBlocks().length)}
+                      class="rounded-lg border border-zinc-800/70 px-2.5 py-1.5 text-[11px] text-zinc-400 hover:text-zinc-200"
+                    >
+                      展开全部
+                    </button>
+                  </div>
+                </Show>
               </>
             )}
           </Show>

@@ -23,7 +23,7 @@ export function FloatingPlayer(props: FloatingPlayerProps) {
   const isPlaying = () => props.snapshot.status === 'playing' || props.snapshot.status === 'loading';
   const isBusy = () =>
     props.snapshot.status === 'extracting' || props.snapshot.status === 'loading';
-  const totalChunks = () => props.snapshot.chunks.length;
+  const totalChunks = () => props.snapshot.totalChunks ?? props.snapshot.chunks.length;
   const activeStep = () =>
     totalChunks() > 0 ? `${props.snapshot.currentChunkIndex + 1} / ${totalChunks()}` : '0 / 0';
 

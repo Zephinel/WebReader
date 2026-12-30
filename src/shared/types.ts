@@ -143,6 +143,8 @@ export interface PlaybackSnapshot {
   routingMode: TtsRoutingMode;
   document: ReadableDocument | null;
   chunks: SpeechChunk[];
+  /** Lightweight chunk count used in content-script snapshots where `chunks` array is omitted */
+  totalChunks?: number;
   currentChunkIndex: number;
   currentBlockId: string | null;
   activeEngine: TtsProviderId | null;

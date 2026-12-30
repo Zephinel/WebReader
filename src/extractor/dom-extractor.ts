@@ -61,11 +61,27 @@ function isInRightSidebarRail(el: Element, viewportWidth: number): boolean {
   return rect.left > viewportWidth * 0.58 && rect.width < viewportWidth * 0.36;
 }
 
-function isInsideNoise(el: Element, checkGeometry = false, viewportWidth = 0): boolean {
-  if (checkGeometry && isInRightSidebarRail(el, viewportWidth)) return true;
+function isInsideNoise(
+  el: Element,
+  checkGeometry = false,
+  viewportWidth = 0,
+  ancestorCache?: WeakMap<Element, boolean>,
+): boolean {
   let curr: Element | null = el;
+  const visited: Element[] = [];
+  let structuralNoise = false;
+
   while (curr) {
-    if (NOISE_TAGS.has(curr.tagName)) return true;
+    const cached = ancestorCache?.get(curr);
+    if (cached !== undefined) {
+      structuralNoise = cached;
+      break;
+    }
+    visited.push(curr);
+    if (NOISE_TAGS.has(curr.tagName)) {
+      structuralNoise = true;
+      break;
+    }
     const role = curr.getAttribute('role');
     if (
       role === 'navigation' ||
@@ -74,11 +90,31 @@ function isInsideNoise(el: Element, checkGeometry = false, viewportWidth = 0): b
       role === 'complementary' ||
       role === 'tablist'
     ) {
-      return true;
+      structuralNoise = true;
+      break;
     }
     const cls = typeof curr.className === 'string' ? curr.className : '';
-    if (cls && WIDGET_CLASS_RE.test(cls)) return true;
+    if (cls && WIDGET_CLASS_RE.test(cls)) {
+      structuralNoise = true;
+      break;
+    }
     curr = curr.parentElement;
+  }
+
+  if (ancestorCache) {
+    for (const node of visited) {
+      ancestorCache.set(node, structuralNoise);
+    }
+  }
+  if (structuralNoise) return true;
+
+  // Skip expensive getBoundingClientRect() layout reads when the element sits inside
+  // an explicit main article container.
+  if (checkGeometry && viewportWidth >= 900) {
+    if (el.closest('.J-lemma-content, article, main, [role="main"]')) {
+      return false;
+    }
+    if (isInRightSidebarRail(el, viewportWidth)) return true;
   }
   return false;
 }
@@ -144,12 +180,23 @@ function isLeafBlock(el: Element): boolean {
   );
 }
 
+interface LiveBlockIndex {
+  byId: Map<string, { el: Element; text: string; key: string }>;
+  byExactKey: Map<string, string[]>;
+  byPrefixKey: Map<string, string[]>;
+}
+
+const MATCH_PREFIX_LEN = 24;
+
 /**
  * Stamps readable block elements on the live DOM with stable `data-webreader-block`
- * IDs so extracted paragraphs can be highlighted, clicked, and auto-scrolled in-page.
+ * IDs and builds O(1) lookup indices so extracted paragraphs can be highlighted,
+ * clicked, and auto-scrolled without O(N^2) scanning.
  */
-export function tagLiveBlocks(doc: Document): Map<string, { el: Element; text: string; key: string }> {
-  const index = new Map<string, { el: Element; text: string; key: string }>();
+export function tagLiveBlocks(doc: Document): LiveBlockIndex {
+  const byId = new Map<string, { el: Element; text: string; key: string }>();
+  const byExactKey = new Map<string, string[]>();
+  const byPrefixKey = new Map<string, string[]>();
   const candidates = Array.from(doc.querySelectorAll(LIVE_BLOCK_SELECTOR));
   let counter = 0;
 
@@ -164,27 +211,42 @@ export function tagLiveBlocks(doc: Document): Map<string, { el: Element; text: s
       id = `b-${counter}`;
       el.setAttribute(BLOCK_ATTR, id);
     }
-    index.set(id, { el, text, key: compactMatchKey(text) });
+    const key = compactMatchKey(text);
+    byId.set(id, { el, text, key });
+
+    const exactList = byExactKey.get(key);
+    if (exactList) exactList.push(id);
+    else byExactKey.set(key, [id]);
+
+    if (key.length >= 10) {
+      const prefix = key.slice(0, MATCH_PREFIX_LEN);
+      const prefixList = byPrefixKey.get(prefix);
+      if (prefixList) prefixList.push(id);
+      else byPrefixKey.set(prefix, [id]);
+    }
   }
 
-  return index;
+  return { byId, byExactKey, byPrefixKey };
 }
 
 function matchBlockIdByText(
   text: string,
-  liveIndex: Map<string, { el: Element; text: string; key: string }>,
+  liveIndex: LiveBlockIndex,
   usedIds: Set<string>,
 ): string | null {
   const key = compactMatchKey(text);
-  const needle = key.slice(0, 48);
-  for (const [id, entry] of liveIndex.entries()) {
-    if (usedIds.has(id)) continue;
-    if (
-      entry.key === key ||
-      (needle.length >= 10 && entry.key.includes(needle)) ||
-      (entry.key.length >= 10 && key.includes(entry.key.slice(0, 48)))
-    ) {
-      return id;
+  const exactHits = liveIndex.byExactKey.get(key);
+  if (exactHits) {
+    for (const id of exactHits) {
+      if (!usedIds.has(id)) return id;
+    }
+  }
+  if (key.length >= 10) {
+    const prefixHits = liveIndex.byPrefixKey.get(key.slice(0, MATCH_PREFIX_LEN));
+    if (prefixHits) {
+      for (const id of prefixHits) {
+        if (!usedIds.has(id)) return id;
+      }
     }
   }
   return null;
@@ -193,7 +255,7 @@ function matchBlockIdByText(
 function parseCleanedHtml(
   html: string,
   doc: Document,
-  liveIndex: Map<string, { el: Element; text: string; key: string }>,
+  liveIndex: LiveBlockIndex,
 ): ReadableBlock[] {
   const template = doc.createElement('template');
   template.innerHTML = html;
@@ -202,23 +264,25 @@ function parseCleanedHtml(
 
   const blocks: ReadableBlock[] = [];
   const usedIds = new Set<string>();
+  const templateNoiseCache = new WeakMap<Element, boolean>();
+  const liveNoiseCache = new WeakMap<Element, boolean>();
   let fallbackCounter = 0;
 
   const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 0;
   for (const node of nodes) {
     if (!isLeafBlock(node)) continue;
-    if (isInsideNoise(node, false)) continue;
+    if (isInsideNoise(node, false, 0, templateNoiseCache)) continue;
     const text = extractBlockText(node);
     if (text.length < 2) continue;
 
     let id = node.getAttribute(BLOCK_ATTR);
-    if (!id || !liveIndex.has(id) || usedIds.has(id)) {
+    if (!id || !liveIndex.byId.has(id) || usedIds.has(id)) {
       id = matchBlockIdByText(text, liveIndex, usedIds);
     }
 
     // If matched to a live DOM element that sits inside a noise/widget container or narrow right rail, drop it.
-    const liveEntry = id ? liveIndex.get(id) : undefined;
-    if (liveEntry && isInsideNoise(liveEntry.el, true, viewportWidth)) {
+    const liveEntry = id ? liveIndex.byId.get(id) : undefined;
+    if (liveEntry && isInsideNoise(liveEntry.el, true, viewportWidth, liveNoiseCache)) {
       continue;
     }
 
@@ -240,13 +304,12 @@ function parseCleanedHtml(
   return deduplicateAndFilterBlocks(blocks);
 }
 
-function fallbackExtractFromLiveDom(
-  liveIndex: Map<string, { el: Element; text: string; key: string }>,
-): ReadableBlock[] {
+function fallbackExtractFromLiveDom(liveIndex: LiveBlockIndex): ReadableBlock[] {
   const blocks: ReadableBlock[] = [];
+  const liveNoiseCache = new WeakMap<Element, boolean>();
   const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 0;
-  for (const [id, { el, text }] of liveIndex.entries()) {
-    if (isInsideNoise(el, true, viewportWidth)) continue;
+  for (const [id, { el, text }] of liveIndex.byId.entries()) {
+    if (isInsideNoise(el, true, viewportWidth, liveNoiseCache)) continue;
     if (text.length < 8 && !/^H[1-6]$/.test(el.tagName)) continue;
     blocks.push({
       id,
@@ -265,6 +328,13 @@ function sumBlocksTextLength(blocks: ReadableBlock[]): number {
   return total;
 }
 
+function isMultiSectionWikiLayout(doc: Document): boolean {
+  return Boolean(
+    doc.querySelector('.J-lemma-content, #mw-content-text, .wiki-content') ||
+      doc.querySelectorAll('div[data-tag="paragraph"]').length >= 15,
+  );
+}
+
 /**
  * Layer 1 local heuristic extraction using Defuddle (D-3).
  * Preserves live DOM block anchors for paragraph highlighting, click-to-jump, and auto-scroll.
@@ -281,8 +351,14 @@ export function extractReadableDocument(
   let blocks: ReadableBlock[] = [];
 
   try {
+    // Multi-section wikis/encyclopedias (e.g. Baidu Baike) trigger Defuddle's trailing-non-content
+    // cutoff on mid-page TOC/stat widgets; skip the doomed first pass so we only clone & parse ONCE.
+    const skipContentPatterns = isMultiSectionWikiLayout(doc);
     const cloned = doc.cloneNode(true) as Document;
-    const defuddle = new Defuddle(cloned, { url });
+    const defuddle = new Defuddle(cloned, {
+      url,
+      ...(skipContentPatterns ? { removeContentPatterns: false } : {}),
+    });
     const parsed = defuddle.parse();
     if (parsed.title) title = normalizeText(parsed.title);
     if (parsed.author) byline = normalizeText(parsed.author);
@@ -290,24 +366,24 @@ export function extractReadableDocument(
       blocks = parseCleanedHtml(parsed.content, doc, liveIndex);
     }
 
-    // If Defuddle's trailing-non-content heuristic truncated the main article body (common on
-    // encyclopedias/wikis with mid-page TOC/stat widgets like Baidu Baike), retry without
-    // content-pattern truncation and adopt the richer extraction.
-    const defaultTextLen = sumBlocksTextLength(blocks);
-    const liveBodyTextLen = (doc.body?.textContent ?? '').replace(/\s+/g, '').length;
-    if (liveBodyTextLen > 3_000 && defaultTextLen < liveBodyTextLen * 0.45) {
-      const retryCloned = doc.cloneNode(true) as Document;
-      const retryParsed = new Defuddle(retryCloned, {
-        url,
-        removeContentPatterns: false,
-      }).parse();
-      if (retryParsed.content) {
-        const retryBlocks = parseCleanedHtml(retryParsed.content, doc, liveIndex);
-        if (
-          sumBlocksTextLength(retryBlocks) > defaultTextLen * 1.5 &&
-          retryBlocks.length > blocks.length
-        ) {
-          blocks = retryBlocks;
+    // Safety retry for unknown multi-section sites where default content patterns still truncated >55% of body.
+    if (!skipContentPatterns) {
+      const defaultTextLen = sumBlocksTextLength(blocks);
+      const liveBodyTextLen = (doc.body?.textContent ?? '').replace(/\s+/g, '').length;
+      if (liveBodyTextLen > 3_000 && defaultTextLen < liveBodyTextLen * 0.45) {
+        const retryCloned = doc.cloneNode(true) as Document;
+        const retryParsed = new Defuddle(retryCloned, {
+          url,
+          removeContentPatterns: false,
+        }).parse();
+        if (retryParsed.content) {
+          const retryBlocks = parseCleanedHtml(retryParsed.content, doc, liveIndex);
+          if (
+            sumBlocksTextLength(retryBlocks) > defaultTextLen * 1.5 &&
+            retryBlocks.length > blocks.length
+          ) {
+            blocks = retryBlocks;
+          }
         }
       }
     }
