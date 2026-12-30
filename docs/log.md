@@ -12,3 +12,7 @@ Initialized and onboarded docaxioms (`0.1.0-alpha.7`) in `balanced` mode on `doc
 4. Placed the D-1 mode passage and axiom-protection notes in a new `docs/governance.md`, and enabled `npm run` command checking in `docaxioms.json`.
 5. checks loosened or changed, for line 5 of the acceptance sheet (what waits for the owner, and what the agent records; no base profile was compared with): none
 6. Confirm whether to keep all five coding-agent hook files (default: keep all five, or delete unused ones), and approve merging `docaxioms-onboarding` into `main` after spot-checking (default: merge after spot-check).
+
+## 2026-12-30 — WebReader MVP design and decisions (D-2 to D-5)
+
+Owner accepted onboarding and merged `docaxioms-onboarding` into `main`, then branched `feat/mvp-design`. Recorded owner decisions D-2, D-3, D-4, and D-5 in `docs/decisions.md` with landings in `docs/product.md` and `docs/architecture.md`, added open research `docs/research/tts-and-extraction-research.md`, and created the phased MVP plan in `docs/plan.md`. Ran `npm run check` (`npx --no-install docaxioms check`); no application tests exist yet and `origin/main` base comparisons did not run (no remote yet).

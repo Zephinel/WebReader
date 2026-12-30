@@ -4,14 +4,13 @@ This card says what is active, what is next and what is not verified. The [log](
 
 ## Active
 
-docaxioms onboarding on branch `docaxioms-onboarding` (waiting for owner spot-check and merge).
+WebReader MVP design on branch `feat/mvp-design` (decisions D-2 to D-5 recorded in `docs/decisions.md`; detailed design ready for owner review).
 
 ## Next
 
-Owner spot-checks onboarding changes and merges `docaxioms-onboarding`; configure `codeExtensions` and `pathPrefixes` when project source code is added.
+Owner confirms build stack choices (MV3 build tool, UI framework, test runner); then scaffold Phase 0 and start Phase 1 vertical slice in `docs/plan.md`.
 
 ## Not verified
 
-- Owner spot-check of `AGENTS.md`, `docs/governance.md`, and `docs/decisions.md`.
-- `.github/workflows/docaxioms.yml` has not run on a remote CI host yet.
-- Base-comparison checks could not compare against `origin/main` (no remote configured yet).
+- No extension source code or automated tests exist yet.
+- `.github/workflows/docaxioms.yml` and `origin/main` base comparisons have not run on a remote CI host yet.
