@@ -136,7 +136,10 @@ export class CloudTtsProvider implements TtsProvider {
     }
 
     const voice = formatOpenAiVoice(cfg);
-    const speed = Math.min(4.0, Math.max(0.25, opts.rate || 1.0));
+    const isStepFun = cfg.presetId === 'stepfun';
+    const speed = isStepFun
+      ? Math.min(2.0, Math.max(0.5, opts.rate || 1.0))
+      : Math.min(4.0, Math.max(0.25, opts.rate || 1.0));
     const payload: Record<string, unknown> = {
       model: cfg.model.trim(),
       input: chunk.text,
@@ -145,6 +148,10 @@ export class CloudTtsProvider implements TtsProvider {
     };
     if (voice) {
       payload.voice = voice;
+    }
+    // StepFun `stepaudio-3-tts` defaults `language` to English when omitted; pass explicit language hint.
+    if (isStepFun) {
+      payload.language = chunk.lang === 'en' ? 'en' : 'zh';
     }
 
     const res = await this.fetchImpl(url, {

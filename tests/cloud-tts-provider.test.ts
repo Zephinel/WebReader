@@ -18,7 +18,7 @@ describe('CloudTtsProvider', () => {
       const url = String(input);
       if (url.includes('multimodal-generation/generation')) {
         const body = JSON.parse(String(init?.body));
-        expect(body.model).toBe('qwen-audio-4-tts');
+        expect(body.model).toBe('qwen3-tts-flash');
         expect(body.input.voice).toBe('Cherry');
         expect(body.parameters.language_type).toBe('Auto');
         return new Response(
@@ -103,6 +103,28 @@ describe('CloudTtsProvider', () => {
     expect(capturedBodies[0]?.voice).toBe('FunAudioLLM/CosyVoice2-0.5B:anna');
     expect(capturedBodies[0]?.speed).toBe(1.25);
     expect(res.kind).toBe('encoded');
+  });
+
+  it('passes explicit StepFun `language` hint and clamps speed to [0.5, 2.0]', async () => {
+    const mp3Bytes = new Uint8Array([0x49, 0x44, 0x33, 0x03]);
+    const bodies: Array<Record<string, unknown>> = [];
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      return new Response(mp3Bytes, { status: 200, headers: { 'Content-Type': 'audio/mpeg' } });
+    }) as unknown as typeof fetch;
+
+    const cfg: CloudTtsConfig = {
+      presetId: 'stepfun',
+      protocol: 'openai-speech',
+      baseUrl: 'https://api.stepfun.com/v1/audio/speech',
+      model: 'stepaudio-3-tts',
+      voice: 'lively-girl',
+      apiKey: 'sk-step-test',
+    };
+    const provider = new CloudTtsProvider(() => cfg, fetchMock);
+    await provider.synthesize(zhChunk, { rate: 3.0, signal: new AbortController().signal });
+    expect(bodies[0]?.language).toBe('zh');
+    expect(bodies[0]?.speed).toBe(2.0);
   });
 
   it('sends Fish Audio `model` header and optional `reference_id` to POST /v1/tts', async () => {

@@ -42,7 +42,7 @@ export const DEFAULT_CLOUD_TTS_CONFIG: CloudTtsConfig = {
   presetId: 'dashscope-cn',
   protocol: 'dashscope-multimodal',
   baseUrl: 'https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation',
-  model: 'qwen-audio-4-tts',
+  model: 'qwen3-tts-flash',
   voice: 'Cherry',
   apiKey: '',
 };
