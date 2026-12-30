@@ -1,5 +1,9 @@
 import { createSignal, For, onSettled, Show } from 'solid-js';
-import { DEFAULT_SETTINGS, MLX_QWEN3_SIDECAR_PRESET } from '../../src/shared/storage';
+import {
+  DEFAULT_SETTINGS,
+  MLX_KOKORO_SIDECAR_PRESET,
+  MLX_QWEN3_SIDECAR_PRESET,
+} from '../../src/shared/storage';
 import type {
   CodeBlockPolicy,
   PlaybackSnapshot,
@@ -286,17 +290,31 @@ export function App() {
               </label>
             </div>
 
-            <button
-              type="button"
-              onClick={() =>
-                void patchSettings({
-                  sidecar: { ...MLX_QWEN3_SIDECAR_PRESET, enabled: true },
-                })
-              }
-              class="w-full rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-left text-[11px] text-amber-200 hover:bg-amber-500/20"
-            >
-              套用 Mac mlx-audio + Qwen3-TTS-0.6B 预设模板（127.0.0.1:8000/v1）
-            </button>
+            <div class="space-y-1.5">
+              <button
+                type="button"
+                onClick={() =>
+                  void patchSettings({
+                    sidecar: { ...MLX_KOKORO_SIDECAR_PRESET, enabled: true },
+                  })
+                }
+                class="w-full rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-left text-[11px] text-emerald-200 hover:bg-emerald-500/20"
+              >
+                M1 极速推荐：mlx-audio + Kokoro-82M（实测 4× 实时，零停顿）
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  void patchSettings({
+                    sidecar: { ...MLX_QWEN3_SIDECAR_PRESET, enabled: true },
+                  })
+                }
+                class="w-full rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-left text-[11px] text-amber-200 hover:bg-amber-500/20"
+              >
+                高表现力（Pro/Max 推荐）：mlx-audio + Qwen3-TTS-0.6B
+              </button>
+            </div>
 
             <label class="block space-y-1">
               <span class="text-zinc-400">Base URL</span>

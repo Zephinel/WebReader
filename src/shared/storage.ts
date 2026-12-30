@@ -3,8 +3,19 @@ import type { SidecarConfig, WebReaderSettings } from './types';
 export const STORAGE_KEY = 'webreader_settings_v1';
 
 /**
- * Default Sidecar preset targets Apple Silicon `mlx-audio` running `Qwen3-TTS-0.6B`
- * over an OpenAI-compatible `/v1/audio/speech` endpoint (D-6).
+ * Fast Apple Silicon M1+ preset using `mlx-audio` + `Kokoro-82M-bf16` (~4-5x real-time on M1).
+ */
+export const MLX_KOKORO_SIDECAR_PRESET: SidecarConfig = {
+  enabled: false,
+  baseUrl: 'http://127.0.0.1:8000/v1',
+  model: 'mlx-community/Kokoro-82M-bf16',
+  voice: 'zf_xiaoxiao',
+  apiKey: '',
+};
+
+/**
+ * High-expressiveness Sidecar preset targeting Apple Silicon `mlx-audio` running
+ * `Qwen3-TTS-0.6B` over an OpenAI-compatible `/v1/audio/speech` endpoint (D-6).
  */
 export const MLX_QWEN3_SIDECAR_PRESET: SidecarConfig = {
   enabled: false,
@@ -19,7 +30,7 @@ export const DEFAULT_SETTINGS: WebReaderSettings = {
   playbackRate: 1.0,
   codeBlockPolicy: 'placeholder',
   autoScroll: true,
-  sidecar: { ...MLX_QWEN3_SIDECAR_PRESET },
+  sidecar: { ...MLX_KOKORO_SIDECAR_PRESET },
 };
 
 export function mergeSettings(

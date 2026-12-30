@@ -120,18 +120,37 @@ export class OpenAiSidecarProvider implements TtsProvider {
       headers.Authorization = `Bearer ${config.apiKey.trim()}`;
     }
 
+    const model = config.model || 'tts-1';
+    const isKokoro = model.toLowerCase().includes('kokoro');
+    let voice = opts.voice || config.voice || (isKokoro ? 'zf_xiaoxiao' : 'Vivian');
+
+    // Kokoro requires matching lang_code (`z` for Mandarin, `a` for American English)
+    // and pairs best with an English voice on pure English chunks.
+    const bodyPayload: Record<string, unknown> = {
+      model,
+      input: chunk.text,
+      voice,
+      response_format: 'wav',
+      speed: opts.rate,
+    };
+
+    if (isKokoro) {
+      if (chunk.lang === 'en') {
+        bodyPayload.lang_code = 'a';
+        if (/^z[fm]_/.test(voice)) {
+          bodyPayload.voice = 'af_heart';
+        }
+      } else {
+        bodyPayload.lang_code = 'z';
+      }
+    }
+
     const doFetch = this.fetchImpl;
     const res = await doFetch(`${baseUrl}/audio/speech`, {
       method: 'POST',
       headers,
       signal: opts.signal,
-      body: JSON.stringify({
-        model: config.model || 'tts-1',
-        input: chunk.text,
-        voice: opts.voice || config.voice || 'Vivian',
-        response_format: 'wav',
-        speed: opts.rate,
-      }),
+      body: JSON.stringify(bodyPayload),
     });
 
     if (!res.ok) {
@@ -141,6 +160,9 @@ export class OpenAiSidecarProvider implements TtsProvider {
     }
 
     const buffer = await res.arrayBuffer();
+    if (buffer.byteLength === 0) {
+      throw new Error('Sidecar returned empty audio payload.');
+    }
     const mimeType = res.headers.get('content-type') || 'audio/wav';
     return {
       kind: 'encoded',
