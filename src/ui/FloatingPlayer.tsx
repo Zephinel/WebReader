@@ -109,7 +109,7 @@ export function FloatingPlayer(props: FloatingPlayerProps) {
           type="button"
           title="展开侧边栏（查看正文与设置）"
           onClick={() => props.onOpenSidePanel()}
-          class="flex h-8 shrink-0 items-center justify-center whitespace-nowrap rounded-lg border border-zinc-700 px-2.5 text-xs text-zinc-200 transition hover:border-amber-400/60 hover:bg-zinc-800 hover:text-amber-300"
+          class="flex h-8 shrink-0 items-center justify-center whitespace-nowrap rounded-lg border border-zinc-700 px-2.5 text-xs text-zinc-200 transition active:scale-95 hover:border-amber-400/60 hover:bg-zinc-800 hover:text-amber-300"
         >
           正文
         </button>

@@ -8,6 +8,8 @@
  *   module can inspect for size and clear on user request.
  */
 
+export { formatBytes } from '../shared/catalog';
+
 export const MODEL_CACHE_DIR = 'webreader-models';
 export const MODEL_FALLBACK_CACHE = 'webreader-models-v1';
 export const TRANSFORMERS_CACHE = 'transformers-cache';
@@ -348,35 +350,44 @@ export async function fetchAndCacheBinary(
 
 /**
  * Estimates total bytes cached in a named Cache API store matching an optional URL substring.
+ * Also reports whether any matching entry contains `requiredFragment` (single pass, avoids reading huge blobs twice).
  */
 export async function measureCacheApiBytes(
   cacheName: string,
   urlFilter?: string,
-): Promise<{ count: number; bytes: number }> {
-  if (typeof caches === 'undefined') return { count: 0, bytes: 0 };
+  requiredFragment?: string,
+): Promise<{ count: number; bytes: number; hasRequiredFragment: boolean }> {
+  if (typeof caches === 'undefined') {
+    return { count: 0, bytes: 0, hasRequiredFragment: false };
+  }
   try {
     const hasCache = await caches.has(cacheName);
-    if (!hasCache) return { count: 0, bytes: 0 };
+    if (!hasCache) return { count: 0, bytes: 0, hasRequiredFragment: false };
     const cache = await caches.open(cacheName);
     const keys = await cache.keys();
     let count = 0;
     let bytes = 0;
+    let hasRequiredFragment = false;
     for (const req of keys) {
       if (urlFilter && !req.url.includes(urlFilter)) continue;
       count += 1;
+      const matchesRequired = Boolean(requiredFragment && req.url.includes(requiredFragment));
       const res = await cache.match(req);
       if (!res) continue;
       const contentLen = Number(res.headers.get('Content-Length') ?? '0');
-      if (contentLen > 0) {
-        bytes += contentLen;
-      } else {
+      let entrySize = contentLen;
+      if (entrySize <= 0) {
         const blob = await res.blob();
-        bytes += blob.size;
+        entrySize = blob.size;
+      }
+      bytes += entrySize;
+      if (matchesRequired && entrySize > 50_000_000) {
+        hasRequiredFragment = true;
       }
     }
-    return { count, bytes };
+    return { count, bytes, hasRequiredFragment };
   } catch {
-    return { count: 0, bytes: 0 };
+    return { count: 0, bytes: 0, hasRequiredFragment: false };
   }
 }
 
@@ -402,16 +413,4 @@ export async function clearCacheApiEntries(
   } catch {
     // Ignore cache API errors.
   }
-}
-
-export function formatBytes(bytes: number): string {
-  if (bytes <= 0) return '0 B';
-  const units = ['B', 'KB', 'MB', 'GB'];
-  let val = bytes;
-  let idx = 0;
-  while (val >= 1024 && idx < units.length - 1) {
-    val /= 1024;
-    idx += 1;
-  }
-  return `${val >= 100 || idx === 0 ? val.toFixed(0) : val.toFixed(1)} ${units[idx]}`;
 }

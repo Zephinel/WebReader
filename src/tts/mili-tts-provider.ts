@@ -21,11 +21,7 @@ const YOMI_BYTES = 1_969_088;
 const VOICE_BYTES = 5_054_688;
 const ESTIMATED_TOTAL_BYTES = YOMI_BYTES + VOICE_BYTES;
 
-export const MILI_VOICES: ReadonlyArray<{ id: MiliVoiceId; label: string }> = [
-  { id: 'suqing', label: '苏青（女声·清晰）' },
-  { id: 'linxi', label: '林溪（女声·柔和）' },
-  { id: 'luchuan', label: '陆川（男声·沉稳）' },
-];
+export { MILI_VOICES } from '../shared/catalog';
 
 function voiceKey(voice: MiliVoiceId): string {
   return `mili-tts-zh-${voice}-q8_0.gguf`;

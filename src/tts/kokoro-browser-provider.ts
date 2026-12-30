@@ -17,14 +17,7 @@ const KOKORO_VOICE_PATH = `https://huggingface.co/${KOKORO_MODEL_ID}/resolve/mai
 const KOKORO_FP32_ESTIMATED_BYTES = 339_369_442;
 const KOKORO_Q8_ESTIMATED_BYTES = 127_356_597;
 
-export const KOKORO_VOICES: ReadonlyArray<{ id: string; label: string }> = [
-  { id: 'zf_001', label: 'zf_001（中文女声·标准）' },
-  { id: 'zf_002', label: 'zf_002（中文女声·温和）' },
-  { id: 'zf_018', label: 'zf_018（中文女声·明快）' },
-  { id: 'zm_009', label: 'zm_009（中文男声·稳重）' },
-  { id: 'zm_010', label: 'zm_010（中文男声·自然）' },
-  { id: 'af_maple', label: 'af_maple（美式女声）' },
-];
+export { KOKORO_VOICES } from '../shared/catalog';
 
 export interface PcmValidationResult {
   valid: boolean;
@@ -116,6 +109,7 @@ export class KokoroBrowserProvider implements TtsProvider {
   private forceWasmFallback = false;
   private loadPromise: Promise<KokoroInstance> | null = null;
   private downloadPromise: Promise<LocalModelStatus> | null = null;
+  private cachedMetrics: { key: string; bytes: number; hasTargetWeight: boolean } | null = null;
   private currentStatus: LocalModelStatus = {
     id: 'kokoro',
     label: 'Kokoro-82M-v1.1-zh（中英混排）',
@@ -152,20 +146,36 @@ export class KokoroBrowserProvider implements TtsProvider {
         };
   }
 
-  private async measureCachedBytes(): Promise<{
+  private async measureCachedBytes(force = false): Promise<{
     bytes: number;
     hasTargetWeight: boolean;
     estimatedBytes: number;
   }> {
     const target = await this.resolveTargetVariant();
-    const [tfAll, tfTarget, voices] = await Promise.all([
-      measureCacheApiBytes(TRANSFORMERS_CACHE, 'Kokoro-82M-v1.1-zh-ONNX'),
-      measureCacheApiBytes(TRANSFORMERS_CACHE, target.targetFileFragment),
+    if (!force && this.cachedMetrics && this.cachedMetrics.key === target.targetFileFragment) {
+      return {
+        bytes: this.cachedMetrics.bytes,
+        hasTargetWeight: this.cachedMetrics.hasTargetWeight,
+        estimatedBytes: target.estimatedBytes,
+      };
+    }
+    const [tf, voices] = await Promise.all([
+      measureCacheApiBytes(
+        TRANSFORMERS_CACHE,
+        'Kokoro-82M-v1.1-zh-ONNX',
+        target.targetFileFragment,
+      ),
       measureCacheApiBytes(KOKORO_VOICES_CACHE),
     ]);
+    const bytes = tf.bytes + voices.bytes;
+    this.cachedMetrics = {
+      key: target.targetFileFragment,
+      bytes,
+      hasTargetWeight: tf.hasRequiredFragment,
+    };
     return {
-      bytes: tfAll.bytes + voices.bytes,
-      hasTargetWeight: tfTarget.bytes > 50_000_000,
+      bytes,
+      hasTargetWeight: tf.hasRequiredFragment,
       estimatedBytes: target.estimatedBytes,
     };
   }
@@ -338,7 +348,7 @@ export class KokoroBrowserProvider implements TtsProvider {
           }
         }
 
-        const { bytes, estimatedBytes } = await this.measureCachedBytes();
+        const { bytes, estimatedBytes } = await this.measureCachedBytes(true);
         emit({
           status: 'ready',
           progress: 1,
@@ -350,7 +360,7 @@ export class KokoroBrowserProvider implements TtsProvider {
         return { ...this.currentStatus };
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
-        const { bytes, estimatedBytes } = await this.measureCachedBytes();
+        const { bytes, estimatedBytes } = await this.measureCachedBytes(true);
         emit({
           status: 'error',
           progress: 0,
@@ -370,6 +380,7 @@ export class KokoroBrowserProvider implements TtsProvider {
   async clearModelCache(): Promise<LocalModelStatus> {
     await this.dispose();
     this.forceWasmFallback = false;
+    this.cachedMetrics = null;
     await Promise.all([
       clearCacheApiEntries(TRANSFORMERS_CACHE, 'Kokoro-82M-v1.1-zh-ONNX'),
       clearCacheApiEntries(KOKORO_VOICES_CACHE),

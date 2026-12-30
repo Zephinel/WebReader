@@ -1,4 +1,5 @@
 import { createSignal, For, onSettled, Show } from 'solid-js';
+import { formatBytes, KOKORO_VOICES, MILI_VOICES } from '../../src/shared/catalog';
 import {
   createEmptySnapshot,
   formatEngineStatusLine,
@@ -20,11 +21,36 @@ import type {
   TtsRoutingMode,
   WebReaderSettings,
 } from '../../src/shared/types';
-import { KOKORO_VOICES } from '../../src/tts/kokoro-browser-provider';
-import { MILI_VOICES } from '../../src/tts/mili-tts-provider';
-import { formatBytes } from '../../src/tts/model-cache';
 import type { SidecarHealthResult } from '../../src/tts/openai-sidecar-provider';
 import { NoticeBanner } from '../../src/ui/NoticeBanner';
+
+const SESSION_STORE_KEY = 'webreader_session_state_v1';
+
+// Kick off initial state fetch at module load (before Solid mounts) so Side Panel paints immediately.
+const eagerStatePromise: Promise<
+  { snapshot?: PlaybackSnapshot; settings?: WebReaderSettings } | undefined
+> =
+  typeof chrome !== 'undefined' && chrome.runtime?.sendMessage
+    ? (chrome.runtime
+        .sendMessage({ type: 'GET_STATE' } satisfies RuntimeMessage)
+        .catch(() => undefined) as Promise<
+        { snapshot?: PlaybackSnapshot; settings?: WebReaderSettings } | undefined
+      >)
+    : Promise.resolve(undefined);
+
+const eagerSessionPromise: Promise<PlaybackSnapshot | null> =
+  typeof chrome !== 'undefined' && chrome.storage?.session
+    ? chrome.storage.session
+        .get(SESSION_STORE_KEY)
+        .then((data) => {
+          const saved = data[SESSION_STORE_KEY] as
+            | { activeTabId?: number | null; sessions?: Record<string, PlaybackSnapshot> }
+            | undefined;
+          if (!saved || typeof saved.activeTabId !== 'number') return null;
+          return saved.sessions?.[String(saved.activeTabId)] ?? null;
+        })
+        .catch(() => null)
+    : Promise.resolve(null);
 
 const EMPTY_SNAPSHOT: PlaybackSnapshot = createEmptySnapshot(null);
 
@@ -87,23 +113,23 @@ export function App() {
   };
 
   onSettled(() => {
-    void chrome.runtime
-      .sendMessage({ type: 'GET_STATE' } satisfies RuntimeMessage)
-      .then((res: { snapshot?: PlaybackSnapshot; settings?: WebReaderSettings } | undefined) => {
-        if (res?.snapshot) setSnapshot(res.snapshot);
-        if (res?.settings) {
-          setSettings(res.settings);
-          if (res.settings.sidecar.enabled) {
-            probeSidecar(res.settings.sidecar);
-          }
-        }
-      })
-      .catch(() => {});
+    let resolvedFromBackground = false;
 
-    refreshModelStatuses();
+    void eagerSessionPromise.then((cached) => {
+      if (cached && !resolvedFromBackground) {
+        setSnapshot((prev) => ({ ...prev, ...cached }));
+      }
+    });
+
+    void eagerStatePromise.then((res) => {
+      resolvedFromBackground = true;
+      if (res?.snapshot) setSnapshot(res.snapshot);
+      if (res?.settings) setSettings(res.settings);
+    });
 
     const onMessage = (message: RuntimeMessage) => {
       if (message.type === 'STATE_UPDATED') {
+        resolvedFromBackground = true;
         setSnapshot(message.snapshot);
       } else if (message.type === 'MODEL_STATUS_UPDATED') {
         setModelStatuses(message.statuses);
