@@ -20,7 +20,7 @@ describe('CloudTtsProvider', () => {
         const body = JSON.parse(String(init?.body));
         expect(body.model).toBe('qwen3-tts-flash');
         expect(body.input.voice).toBe('Cherry');
-        expect(body.parameters.language_type).toBe('Auto');
+        expect(body.input.language_type).toBe('Auto');
         return new Response(
           JSON.stringify({
             output: {

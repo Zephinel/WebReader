@@ -193,6 +193,7 @@ export class CloudTtsProvider implements TtsProvider {
 
     const input: Record<string, unknown> = {
       text: chunk.text,
+      language_type: mapDashScopeLanguage(chunk.lang),
     };
     if (cfg.voice.trim()) {
       input.voice = cfg.voice.trim();
@@ -201,9 +202,6 @@ export class CloudTtsProvider implements TtsProvider {
     const body = {
       model: cfg.model.trim(),
       input,
-      parameters: {
-        language_type: mapDashScopeLanguage(chunk.lang),
-      },
     };
 
     const res = await this.fetchImpl(url, {
