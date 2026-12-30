@@ -54,6 +54,8 @@ export function createEmptySnapshot(
     activeEngine: null,
     activeBackend: null,
     skippedBlockIds: [],
+    refinementStatus: 'idle',
+    refinements: {},
     errorMessage: null,
     notice: null,
     noticeMessage: null,

@@ -1,9 +1,9 @@
-import type { LocalModelsConfig, SidecarConfig, WebReaderSettings } from './types';
+import type { LlmConfig, LocalModelsConfig, SidecarConfig, WebReaderSettings } from './types';
 
 export const STORAGE_KEY = 'webreader_settings_v1';
 
 /**
- * Fast Apple Silicon M1+ preset using `mlx-audio` + `Kokoro-82M-bf16` (~4-5x real-time on M1).
+ * Fast Apple Silicon M1+ preset using `mlx-audio` + `Kokoro-82M-bf16` (~4-5x real-time on M1) (D-7).
  * Enabled by default so `auto` routing seamlessly accelerates whenever the local Sidecar is running.
  */
 export const MLX_KOKORO_SIDECAR_PRESET: SidecarConfig = {
@@ -16,7 +16,7 @@ export const MLX_KOKORO_SIDECAR_PRESET: SidecarConfig = {
 
 /**
  * High-expressiveness Sidecar preset targeting Apple Silicon `mlx-audio` running
- * `Qwen3-TTS-0.6B` over an OpenAI-compatible `/v1/audio/speech` endpoint (D-6).
+ * `Qwen3-TTS-0.6B` over an OpenAI-compatible `/v1/audio/speech` endpoint (D-6, D-7).
  */
 export const MLX_QWEN3_SIDECAR_PRESET: SidecarConfig = {
   enabled: true,
@@ -32,6 +32,29 @@ export const DEFAULT_LOCAL_MODELS: LocalModelsConfig = {
   kokoroDevice: 'auto',
 };
 
+export const OLLAMA_LLM_PRESET: Pick<LlmConfig, 'provider' | 'baseUrl' | 'model' | 'apiKey'> = {
+  provider: 'ollama',
+  baseUrl: 'http://127.0.0.1:11434/v1',
+  model: 'qwen2.5:7b',
+  apiKey: '',
+};
+
+export const LM_STUDIO_LLM_PRESET: Pick<LlmConfig, 'provider' | 'baseUrl' | 'model' | 'apiKey'> = {
+  provider: 'ollama',
+  baseUrl: 'http://127.0.0.1:1234/v1',
+  model: 'local-model',
+  apiKey: '',
+};
+
+export const DEFAULT_LLM_CONFIG: LlmConfig = {
+  autoRefine: false,
+  rewriteComplexBlocks: true,
+  provider: 'chrome-ai',
+  baseUrl: OLLAMA_LLM_PRESET.baseUrl,
+  model: OLLAMA_LLM_PRESET.model,
+  apiKey: '',
+};
+
 export const DEFAULT_SETTINGS: WebReaderSettings = {
   routingMode: 'auto',
   playbackRate: 1.0,
@@ -39,6 +62,7 @@ export const DEFAULT_SETTINGS: WebReaderSettings = {
   autoScroll: true,
   sidecar: { ...MLX_KOKORO_SIDECAR_PRESET },
   localModels: { ...DEFAULT_LOCAL_MODELS },
+  llm: { ...DEFAULT_LLM_CONFIG },
 };
 
 export function createRecommendedSettings(): WebReaderSettings {
@@ -46,6 +70,7 @@ export function createRecommendedSettings(): WebReaderSettings {
     ...DEFAULT_SETTINGS,
     sidecar: { ...MLX_KOKORO_SIDECAR_PRESET },
     localModels: { ...DEFAULT_LOCAL_MODELS },
+    llm: { ...DEFAULT_LLM_CONFIG },
   };
 }
 
@@ -62,6 +87,9 @@ export function mergeSettings(
     localModels: patch.localModels
       ? { ...current.localModels, ...patch.localModels }
       : { ...current.localModels },
+    llm: patch.llm
+      ? { ...current.llm, ...patch.llm }
+      : { ...current.llm },
   };
 }
 

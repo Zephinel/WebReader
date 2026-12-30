@@ -1,3 +1,8 @@
+import {
+  refineDocumentBlocks,
+  testLlmConnection,
+  type RefinementResult,
+} from '../src/extractor/llm-refiner';
 import { buildSpeechChunks } from '../src/extractor/speech-preprocessor';
 import {
   applyModelStatusToSnapshot,
@@ -235,15 +240,22 @@ export default defineBackground(() => {
         document: response.document,
         chunks,
         skippedBlockIds: [],
+        refinementStatus: 'idle',
+        refinements: {},
         currentChunkIndex: 0,
         currentBlockId: chunks[0]?.blockId ?? null,
       };
 
+      if (settings.llm.autoRefine) {
+        await refineTabDocument(tabId, { restartPlayback: false });
+      }
+
+      const activeChunks = session.snapshot.chunks;
       const startIndex = startBlockId
-        ? Math.max(0, chunks.findIndex((c) => c.blockId === startBlockId))
+        ? Math.max(0, activeChunks.findIndex((c) => c.blockId === startBlockId))
         : 0;
 
-      await startPlaybackFromIndex(tabId, startIndex, null);
+      await startPlaybackFromIndex(tabId, startIndex);
     } catch (err) {
       session.snapshot = {
         ...session.snapshot,
@@ -251,6 +263,122 @@ export default defineBackground(() => {
         errorMessage: err instanceof Error ? err.message : String(err),
       };
       await broadcastState(tabId);
+    }
+  }
+
+  async function runLlmRefinement(
+    doc: ReadableDocument,
+    config: WebReaderSettings['llm'],
+    onProgress: (p: { completedBatches: number; totalBatches: number; fraction: number }) => void,
+  ): Promise<RefinementResult> {
+    if (config.provider === 'chrome-ai') {
+      // Chrome Built-in AI (`LanguageModel` / `ai.languageModel`) is reliably available in Window
+      // contexts, so delegate to the Offscreen Document when running `chrome-ai`.
+      await ensureOffscreenDocument();
+      onProgress({ completedBatches: 0, totalBatches: 1, fraction: 0.25 });
+      const res = (await chrome.runtime.sendMessage({
+        type: 'OFFSCREEN_REFINE_CONTENT',
+        document: doc,
+        config,
+      } satisfies RuntimeMessage)) as
+        | { ok: boolean; result?: RefinementResult; error?: string }
+        | undefined;
+      if (!res?.ok || !res.result) {
+        throw new Error(res?.error || 'Chrome 内置 AI 精筛失败');
+      }
+      return res.result;
+    }
+
+    return refineDocumentBlocks(doc, config, { onProgress });
+  }
+
+  async function refineTabDocument(
+    tabId: number,
+    options: { restartPlayback: boolean },
+  ): Promise<{ ok: boolean; error?: string }> {
+    const session = getSession(tabId);
+    const doc = session.snapshot.document;
+    if (!doc || doc.blocks.length === 0) {
+      return { ok: false, error: '当前页面尚未提取正文，请先提取再精筛。' };
+    }
+
+    const settings = await loadSettings();
+    session.snapshot = withNotice(
+      {
+        ...session.snapshot,
+        refinementStatus: 'refining',
+      },
+      { kind: 'progress', text: '正在用 AI 精筛正文…', progress: 0.1 },
+    );
+    await broadcastState(tabId);
+
+    try {
+      const result = await runLlmRefinement(doc, settings.llm, (p) => {
+        session.snapshot = withNotice(session.snapshot, {
+          kind: 'progress',
+          text: `正在用 AI 精筛正文 (${Math.min(p.completedBatches + 1, p.totalBatches)}/${p.totalBatches})…`,
+          progress: p.fraction,
+        });
+        void broadcastState(tabId);
+      });
+
+      const mergedSkipped = new Set(session.snapshot.skippedBlockIds);
+      for (const item of Object.values(result.refinements)) {
+        if (item.action === 'skip') {
+          mergedSkipped.add(item.blockId);
+        }
+      }
+
+      const nextChunks = buildSpeechChunks(
+        doc.blocks,
+        settings.codeBlockPolicy,
+        result.refinements,
+      );
+
+      const summaryParts: string[] = [];
+      if (result.skippedCount > 0) summaryParts.push(`跳过 ${result.skippedCount} 段噪音`);
+      if (result.rewrittenCount > 0) summaryParts.push(`口语化 ${result.rewrittenCount} 段代码/表格`);
+      const summaryText =
+        summaryParts.length > 0
+          ? `AI 精筛完成：${summaryParts.join('，')}`
+          : 'AI 精筛完成：正文很干净，未发现广告噪音';
+
+      const prevBlockId = session.snapshot.currentBlockId;
+      const nextChunkIdx = prevBlockId
+        ? Math.max(0, nextChunks.findIndex((c) => c.blockId === prevBlockId))
+        : 0;
+
+      session.snapshot = withNotice(
+        {
+          ...session.snapshot,
+          chunks: nextChunks,
+          skippedBlockIds: Array.from(mergedSkipped),
+          refinementStatus: 'done',
+          refinements: result.refinements,
+          currentChunkIndex: nextChunkIdx,
+        },
+        { kind: 'success', text: summaryText, expiresAt: Date.now() + 4000 },
+      );
+      await broadcastState(tabId);
+
+      const isLive =
+        session.snapshot.status === 'playing' || session.snapshot.status === 'loading';
+      if (options.restartPlayback && isLive) {
+        await startPlaybackFromIndex(tabId, nextChunkIdx, session.snapshot.notice);
+      }
+
+      return { ok: true };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      session.snapshot = withNotice(
+        {
+          ...session.snapshot,
+          refinementStatus: 'error',
+        },
+        { kind: 'warning', text: `AI 精筛未完成：${msg}` },
+      );
+      await broadcastState(tabId);
+      return { ok: false, error: msg };
     }
   }
 
@@ -464,7 +592,11 @@ export default defineBackground(() => {
             if (chunksChanged && session.snapshot.document) {
               session.snapshot = {
                 ...session.snapshot,
-                chunks: buildSpeechChunks(session.snapshot.document.blocks, settings.codeBlockPolicy),
+                chunks: buildSpeechChunks(
+                  session.snapshot.document.blocks,
+                  settings.codeBlockPolicy,
+                  session.snapshot.refinements,
+                ),
               };
             }
 
@@ -506,6 +638,59 @@ export default defineBackground(() => {
 
         case 'TEST_SIDECAR': {
           return testSidecarConnection(rawMessage.config);
+        }
+
+        case 'TEST_LLM': {
+          if (rawMessage.config.provider === 'chrome-ai') {
+            await ensureOffscreenDocument();
+            return chrome.runtime.sendMessage({
+              type: 'OFFSCREEN_TEST_LLM',
+              config: rawMessage.config,
+            } satisfies RuntimeMessage);
+          }
+          return testLlmConnection(rawMessage.config);
+        }
+
+        case 'REFINE_CONTENT': {
+          const tabId = await resolveTargetTabId(sender);
+          if (tabId === null) return { ok: false, error: '未找到活动标签页' };
+          return refineTabDocument(tabId, { restartPlayback: true });
+        }
+
+        case 'CLEAR_REFINEMENT': {
+          const tabId = await resolveTargetTabId(sender);
+          if (tabId === null) return { ok: false };
+          const session = getSession(tabId);
+          const doc = session.snapshot.document;
+          if (!doc) return { ok: false };
+          const settings = await loadSettings();
+          const aiSkipped = new Set(
+            Object.values(session.snapshot.refinements)
+              .filter((r) => r.action === 'skip')
+              .map((r) => r.blockId),
+          );
+          const keptSkipped = session.snapshot.skippedBlockIds.filter((id) => !aiSkipped.has(id));
+          const restoredChunks = buildSpeechChunks(doc.blocks, settings.codeBlockPolicy);
+          const prevBlockId = session.snapshot.currentBlockId;
+          const nextIdx = prevBlockId
+            ? Math.max(0, restoredChunks.findIndex((c) => c.blockId === prevBlockId))
+            : 0;
+          session.snapshot = withNotice(
+            {
+              ...session.snapshot,
+              chunks: restoredChunks,
+              skippedBlockIds: keptSkipped,
+              refinementStatus: 'idle',
+              refinements: {},
+              currentChunkIndex: nextIdx,
+            },
+            { kind: 'info', text: '已还原为原始提取正文', expiresAt: Date.now() + 2500 },
+          );
+          await broadcastState(tabId);
+          if (session.snapshot.status === 'playing' || session.snapshot.status === 'loading') {
+            await startPlaybackFromIndex(tabId, nextIdx, session.snapshot.notice);
+          }
+          return { ok: true };
         }
 
         case 'GET_MODEL_STATUSES': {

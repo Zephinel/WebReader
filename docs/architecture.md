@@ -1,22 +1,22 @@
 # WebReader Architecture
 
-Kind: Norm (decided architecture, D-3, D-4, D-6) and Description of implemented Phase 0–2 modules. Phase 3 optional LLM refinement remains planned.
+Kind: Norm (decided architecture, D-3, D-4, D-6, D-7, D-8) and Description of implemented Phase 0–3 modules.
 
 ## Content extraction pipeline
 
 WebReader uses a **two-stage hybrid extraction pipeline** followed by speech preprocessing (D-3):
 
 1. **Layer 1 — Default local heuristic extraction (`src/extractor/dom-extractor.ts`, implemented):**
-   - Uses `Defuddle` in the active tab's Content Script while stamping live DOM blocks with `data-webreader-block` (`blockId`) so extracted paragraphs remain anchored for live highlight and click-to-jump. Falls back to semantic live-DOM extraction if `Defuddle` returns empty content.
-2. **Layer 2 — Optional LLM refinement & speech rewriting (planned, Phase 3):**
-   - User-toggleable pass for complex pages where DOM heuristics miss inline promotions, noisy forum threads, or un-speakable layouts, or when the user wants a condensed/spoken-style pass.
-   - Pluggable LLM provider interface supporting:
-     - **Chrome Built-in AI** (Gemini Nano `Prompt API`, zero setup, chunked to fit its ~2K–4K token context window);
+   - Uses `Defuddle` in the active tab's Content Script while stamping live DOM blocks (including `pre` code blocks and `table` elements) with `data-webreader-block` (`blockId`) so extracted paragraphs remain anchored for live highlight and click-to-jump. Falls back to semantic live-DOM extraction if `Defuddle` returns empty content.
+2. **Layer 2 — Optional LLM refinement & spoken rewriting (`src/extractor/llm-refiner.ts`, implemented, D-3, D-8):**
+   - Opt-in pass triggered on demand from the Side Panel (`REFINE_CONTENT`) or optionally right after extraction (`settings.llm.autoRefine`).
+   - Supports three backends behind one contract:
+     - **Chrome Built-in AI** (Gemini Nano `LanguageModel` / `ai.languageModel`, delegated to the Offscreen `Window` context);
      - **Local OpenAI-compatible server** (Ollama / LM Studio on `localhost`);
-     - **Remote OpenAI-compatible API** (user-supplied endpoint and API key).
-   - Returns structured block filtering (`keep` / `skip` / optional spoken rewrite per `blockId`) so DOM paragraph anchors stay intact.
+     - **Remote OpenAI-compatible API** (user-supplied endpoint and API key, requesting optional HTTPS host permission per origin on click).
+   - Batches blocks to fit small context windows (~2,800 chars/batch), validates strict JSON decisions (`skip` / `rewrite`) with over-skip guardrails, and preserves `blockId` DOM anchors.
 3. **Speech preprocessor & streaming sentence chunker (`src/extractor/speech-preprocessor.ts`, implemented):**
-   - Strips bare URLs and citation brackets, applies configurable code-block handling (`skip`, `placeholder`, or `read`), splits text into short streaming sentences (up to 120 chars), and tags each chunk with `{ blockId, sentenceIndex, text, lang }` (`zh`, `en`, or `mixed`).
+   - Strips bare URLs and citation brackets, applies Phase 3 `spokenText` rewrites when present (while preserving `blockId`) or configurable code-block handling (`skip`, `placeholder`, or `read`), splits text into short streaming sentences (up to 120 chars), and tags each chunk with `{ blockId, sentenceIndex, text, lang }` (`zh`, `en`, or `mixed`).
 
 ## TTS provider architecture
 
@@ -51,4 +51,4 @@ Chromium Manifest V3 enforces strict separation of responsibilities across four 
 
 ## Build toolchain and UI stack
 
-WebReader uses **WXT** (Vite + TypeScript) for MV3 bundling, **Solid 2.0** (`solid-js` + `@solidjs/web`) with **Tailwind CSS** for the Shadow DOM Floating Mini Player and Chrome Side Panel, and **Vitest** for unit tests (D-6). Built-in Apple Silicon `mlx-audio` Sidecar presets live in `src/shared/storage.ts` (currently defaulting to `Kokoro-82M-bf16` with `Qwen3-TTS-0.6B` as the second preset; D-6 preset default alignment tracked for owner confirmation).
+WebReader uses **WXT** (Vite + TypeScript) for MV3 bundling, **Solid 2.0** (`solid-js` + `@solidjs/web`) with **Tailwind CSS** for the Shadow DOM Floating Mini Player and Chrome Side Panel, and **Vitest** for unit tests (D-6). Built-in Apple Silicon `mlx-audio` Sidecar presets live in `src/shared/storage.ts`, defaulting to `Kokoro-82M-bf16` with `Qwen3-TTS-0.6B` as the secondary preset (D-6, D-7).

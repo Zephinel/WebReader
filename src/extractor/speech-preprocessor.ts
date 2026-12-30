@@ -1,4 +1,10 @@
-import type { ChunkLang, CodeBlockPolicy, ReadableBlock, SpeechChunk } from '../shared/types';
+import type {
+  BlockRefinement,
+  ChunkLang,
+  CodeBlockPolicy,
+  ReadableBlock,
+  SpeechChunk,
+} from '../shared/types';
 
 const CJK_RE = /[\u4e00-\u9fff\u3400-\u4dbf]/g;
 const LATIN_WORD_RE = /[A-Za-z]{2,}/g;
@@ -102,16 +108,38 @@ export function splitIntoSentences(text: string, maxLen = 120): string[] {
 }
 
 /**
- * Converts extracted blocks into streamable SpeechChunks obeying the code-block policy.
+ * Converts extracted blocks into streamable SpeechChunks obeying the code-block policy
+ * and optional Phase 3 LLM spoken rewrites while preserving DOM `blockId` anchors.
  */
 export function buildSpeechChunks(
   blocks: ReadableBlock[],
   codeBlockPolicy: CodeBlockPolicy = 'placeholder',
+  refinements?: Record<string, BlockRefinement>,
 ): SpeechChunk[] {
   const chunks: SpeechChunk[] = [];
   let globalIndex = 0;
 
   for (const block of blocks) {
+    const refinement = refinements?.[block.id];
+    const hasSpokenRewrite =
+      refinement?.action === 'rewrite' &&
+      typeof refinement.spokenText === 'string' &&
+      refinement.spokenText.trim().length > 0;
+
+    if (hasSpokenRewrite) {
+      const sentences = splitIntoSentences(refinement.spokenText!);
+      sentences.forEach((sentence, sentenceIndex) => {
+        chunks.push({
+          index: globalIndex++,
+          blockId: block.id,
+          sentenceIndex,
+          text: sentence,
+          lang: detectChunkLang(sentence),
+        });
+      });
+      continue;
+    }
+
     if (block.isCode) {
       if (codeBlockPolicy === 'skip') continue;
       if (codeBlockPolicy === 'placeholder') {

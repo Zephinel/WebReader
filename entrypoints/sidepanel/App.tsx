@@ -1,4 +1,5 @@
 import { createSignal, For, onSettled, Show } from 'solid-js';
+import type { LlmHealthResult } from '../../src/extractor/llm-refiner';
 import {
   formatBytes,
   KOKORO_VOICES,
@@ -13,13 +14,16 @@ import {
 import {
   createRecommendedSettings,
   DEFAULT_SETTINGS,
+  LM_STUDIO_LLM_PRESET,
   mergeSettings,
   MLX_KOKORO_SIDECAR_PRESET,
   MLX_QWEN3_SIDECAR_PRESET,
+  OLLAMA_LLM_PRESET,
 } from '../../src/shared/storage';
 import type {
   CodeBlockPolicy,
   KokoroDevicePreference,
+  LlmProviderId,
   LocalModelId,
   LocalModelStatusMap,
   MiliVoiceId,
@@ -86,14 +90,43 @@ const INITIAL_MODEL_STATUSES: LocalModelStatusMap = {
 
 const QUICK_RATES = [1.0, 1.25, 1.5, 1.75] as const;
 
+const LLM_PROVIDER_LABELS: Record<LlmProviderId, string> = {
+  'chrome-ai': 'Chrome 内置 AI',
+  ollama: '本机 Ollama',
+  'openai-compatible': '远程 API',
+};
+
+async function ensureRemoteOriginPermission(baseUrl: string): Promise<boolean> {
+  if (typeof chrome === 'undefined' || !chrome.permissions?.request) return true;
+  try {
+    const parsed = new URL(baseUrl.trim());
+    if (
+      parsed.protocol !== 'https:' ||
+      parsed.hostname === 'localhost' ||
+      parsed.hostname === '127.0.0.1'
+    ) {
+      return true;
+    }
+    const originPattern = `${parsed.origin}/*`;
+    const already = await chrome.permissions.contains({ origins: [originPattern] });
+    if (already) return true;
+    return await chrome.permissions.request({ origins: [originPattern] });
+  } catch {
+    return true;
+  }
+}
+
 export function App() {
   const [tab, setTab] = createSignal<'reader' | 'settings'>('reader');
+  const [showLlmSettings, setShowLlmSettings] = createSignal(false);
   const [showAdvanced, setShowAdvanced] = createSignal(false);
   const [snapshot, setSnapshot] = createSignal<PlaybackSnapshot>(EMPTY_SNAPSHOT);
   const [settings, setSettings] = createSignal<WebReaderSettings>(DEFAULT_SETTINGS);
   const [modelStatuses, setModelStatuses] = createSignal<LocalModelStatusMap>(INITIAL_MODEL_STATUSES);
   const [sidecarTest, setSidecarTest] = createSignal<SidecarHealthResult | null>(null);
   const [testingSidecar, setTestingSidecar] = createSignal(false);
+  const [llmTest, setLlmTest] = createSignal<LlmHealthResult | null>(null);
+  const [testingLlm, setTestingLlm] = createSignal(false);
 
   const refreshModelStatuses = () => {
     void chrome.runtime
@@ -117,6 +150,39 @@ export function App() {
       })
       .catch(() => {})
       .finally(() => setTestingSidecar(false));
+  };
+
+  const runLlmTest = async () => {
+    const cfg = settings().llm;
+    setTestingLlm(true);
+    setLlmTest(null);
+    try {
+      if (cfg.provider === 'openai-compatible') {
+        const granted = await ensureRemoteOriginPermission(cfg.baseUrl);
+        if (!granted) {
+          setLlmTest({ ok: false, message: '未授予该远程域名的网络访问权限。', latencyMs: 0 });
+          return;
+        }
+      }
+      const res = (await chrome.runtime.sendMessage({
+        type: 'TEST_LLM',
+        config: cfg,
+      } satisfies RuntimeMessage)) as LlmHealthResult | undefined;
+      if (res) setLlmTest(res);
+    } finally {
+      setTestingLlm(false);
+    }
+  };
+
+  const triggerAiRefine = async () => {
+    const cfg = settings().llm;
+    if (cfg.provider === 'openai-compatible') {
+      const granted = await ensureRemoteOriginPermission(cfg.baseUrl);
+      if (!granted) return;
+    }
+    await chrome.runtime
+      .sendMessage({ type: 'REFINE_CONTENT' } satisfies RuntimeMessage)
+      .catch(() => {});
   };
 
   onSettled(() => {
@@ -334,13 +400,49 @@ export function App() {
             下一段
           </button>
 
-          <button
-            type="button"
-            onClick={() => chrome.runtime.sendMessage({ type: 'START_READING' } satisfies RuntimeMessage).catch(() => {})}
-            class="ml-auto rounded-lg border border-zinc-800 px-2.5 py-1.5 text-xs text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"
-          >
-            重新提取
-          </button>
+          <div class="ml-auto flex items-center gap-1.5">
+            <Show when={snapshot().document}>
+              <button
+                type="button"
+                disabled={snapshot().refinementStatus === 'refining'}
+                onClick={() => void triggerAiRefine()}
+                title="用 AI 过滤广告/推广并口语化代码与表格"
+                class={[
+                  'rounded-lg border px-2 py-1.5 text-xs font-medium transition disabled:opacity-50',
+                  {
+                    'border-emerald-500/50 bg-emerald-500/12 text-emerald-200 hover:bg-emerald-500/20':
+                      snapshot().refinementStatus === 'done',
+                    'border-amber-500/40 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20':
+                      snapshot().refinementStatus !== 'done',
+                  },
+                ]}
+              >
+                {snapshot().refinementStatus === 'refining' ? '精筛中…' : 'AI 精筛'}
+              </button>
+              <Show when={snapshot().refinementStatus === 'done'}>
+                <button
+                  type="button"
+                  title="还原为 AI 精筛前的原始正文"
+                  onClick={() =>
+                    chrome.runtime
+                      .sendMessage({ type: 'CLEAR_REFINEMENT' } satisfies RuntimeMessage)
+                      .catch(() => {})
+                  }
+                  class="rounded-lg border border-zinc-800 px-2 py-1.5 text-xs text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"
+                >
+                  还原
+                </button>
+              </Show>
+            </Show>
+
+            <button
+              type="button"
+              onClick={() => chrome.runtime.sendMessage({ type: 'START_READING' } satisfies RuntimeMessage).catch(() => {})}
+              class="rounded-lg border border-zinc-800 px-2 py-1.5 text-xs text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"
+            >
+              重新提取
+            </button>
+          </div>
         </div>
 
         <main class="flex-1 space-y-2 overflow-y-auto px-4 py-3">
@@ -369,49 +471,72 @@ export function App() {
                 </div>
 
                 <For each={doc().blocks}>
-                  {(block) => (
-                    <div
-                      class={[
-                        'group flex items-start gap-2 rounded-xl border p-2.5 text-xs leading-relaxed transition',
-                        {
-                          'border-amber-500/70 bg-amber-500/12 text-white': snapshot().currentBlockId === block.id,
-                          'border-zinc-800/80 bg-zinc-900/60 text-zinc-300 hover:border-zinc-700':
-                            snapshot().currentBlockId !== block.id,
-                          'opacity-45 line-through': skippedSet().has(block.id),
-                        },
-                      ]}
-                    >
-                      <button
-                        type="button"
-                        onClick={() =>
-                          chrome.runtime
-                            .sendMessage({ type: 'JUMP_TO_BLOCK', blockId: block.id } satisfies RuntimeMessage)
-                            .catch(() => {})
-                        }
-                        class="flex-1 text-left"
+                  {(block) => {
+                    const refinement = () => snapshot().refinements?.[block.id];
+                    return (
+                      <div
+                        class={[
+                          'group flex items-start gap-2 rounded-xl border p-2.5 text-xs leading-relaxed transition',
+                          {
+                            'border-amber-500/70 bg-amber-500/12 text-white': snapshot().currentBlockId === block.id,
+                            'border-zinc-800/80 bg-zinc-900/60 text-zinc-300 hover:border-zinc-700':
+                              snapshot().currentBlockId !== block.id,
+                            'opacity-45 line-through': skippedSet().has(block.id),
+                          },
+                        ]}
                       >
-                        <Show when={block.isCode}>
-                          <span class="mr-1.5 rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
-                            CODE
-                          </span>
-                        </Show>
-                        {block.text}
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            chrome.runtime
+                              .sendMessage({ type: 'JUMP_TO_BLOCK', blockId: block.id } satisfies RuntimeMessage)
+                              .catch(() => {})
+                          }
+                          class="flex-1 text-left"
+                        >
+                          <Show when={block.isCode}>
+                            <span class="mr-1.5 rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
+                              CODE
+                            </span>
+                          </Show>
+                          <Show when={block.isTable}>
+                            <span class="mr-1.5 rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-sky-300">
+                              TABLE
+                            </span>
+                          </Show>
+                          <Show when={refinement()?.action === 'skip'}>
+                            <span class="mr-1.5 inline-block rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] text-amber-300 no-underline">
+                              AI 过滤 · {refinement()?.reason || '噪音'}
+                            </span>
+                          </Show>
+                          <Show when={refinement()?.action === 'rewrite'}>
+                            <span class="mr-1.5 inline-block rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] text-emerald-300">
+                              AI 口语摘要
+                            </span>
+                          </Show>
+                          {block.text}
+                          <Show when={refinement()?.action === 'rewrite' && refinement()?.spokenText}>
+                            <p class="mt-1.5 rounded-lg border border-emerald-500/25 bg-emerald-950/40 px-2 py-1 text-[11px] text-emerald-200">
+                              朗读版：{refinement()?.spokenText}
+                            </p>
+                          </Show>
+                        </button>
 
-                      <button
-                        type="button"
-                        title={skippedSet().has(block.id) ? '恢复朗读此段' : '跳过此段'}
-                        onClick={() =>
-                          chrome.runtime
-                            .sendMessage({ type: 'TOGGLE_SKIP_BLOCK', blockId: block.id } satisfies RuntimeMessage)
-                            .catch(() => {})
-                        }
-                        class="shrink-0 rounded px-1.5 py-0.5 text-[10px] text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200"
-                      >
-                        {skippedSet().has(block.id) ? '恢复' : '跳过'}
-                      </button>
-                    </div>
-                  )}
+                        <button
+                          type="button"
+                          title={skippedSet().has(block.id) ? '恢复朗读此段' : '跳过此段'}
+                          onClick={() =>
+                            chrome.runtime
+                              .sendMessage({ type: 'TOGGLE_SKIP_BLOCK', blockId: block.id } satisfies RuntimeMessage)
+                              .catch(() => {})
+                          }
+                          class="shrink-0 rounded px-1.5 py-0.5 text-[10px] text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200"
+                        >
+                          {skippedSet().has(block.id) ? '恢复' : '跳过'}
+                        </button>
+                      </div>
+                    );
+                  }}
                 </For>
               </>
             )}
@@ -844,7 +969,184 @@ export function App() {
             </div>
           </section>
 
-          {/* 4. 折叠的高级设置与缓存 */}
+          {/* 4. AI 正文精筛（可选，默认折叠保持主屏极简） */}
+          <section class="rounded-xl border border-zinc-800/90 bg-zinc-900/35">
+            <button
+              type="button"
+              onClick={() => setShowLlmSettings((v) => !v)}
+              class="flex w-full items-center justify-between px-3 py-2.5 text-left text-zinc-300 hover:text-white"
+            >
+              <span class="font-medium">AI 正文精筛（可选）</span>
+              <span class="text-[11px] text-zinc-500">
+                {LLM_PROVIDER_LABELS[settings().llm.provider]}
+                {settings().llm.autoRefine ? ' · 自动' : ''} · {showLlmSettings() ? '收起 ▴' : '展开 ▾'}
+              </span>
+            </button>
+
+            <Show when={showLlmSettings()}>
+              <div class="space-y-3 border-t border-zinc-800/80 px-3 py-3">
+                <p class="text-[11px] text-zinc-400">
+                  过滤正文内嵌软广、导流和噪音，并可为代码块/表格生成口语摘要。默认按需在「正文」页点击触发。
+                </p>
+
+                <label class="block space-y-1">
+                  <span class="text-[11px] text-zinc-400">LLM 后端</span>
+                  <select
+                    value={settings().llm.provider}
+                    onChange={(e) => {
+                      const provider = e.currentTarget.value as LlmProviderId;
+                      setLlmTest(null);
+                      const patch =
+                        provider === 'ollama'
+                          ? { ...settings().llm, ...OLLAMA_LLM_PRESET }
+                          : { ...settings().llm, provider };
+                      void patchSettings({ llm: patch });
+                    }}
+                    class="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100"
+                  >
+                    <option value="chrome-ai">Chrome 内置 AI（Gemini Nano，本地零配置）</option>
+                    <option value="ollama">本机 Ollama / LM Studio（localhost）</option>
+                    <option value="openai-compatible">远程 OpenAI 兼容 API</option>
+                  </select>
+                </label>
+
+                <div class="space-y-1.5">
+                  <label class="flex cursor-pointer items-center gap-2 text-[11px] text-zinc-300">
+                    <input
+                      type="checkbox"
+                      checked={settings().llm.autoRefine}
+                      onChange={(e) =>
+                        void patchSettings({
+                          llm: { ...settings().llm, autoRefine: e.currentTarget.checked },
+                        })
+                      }
+                    />
+                    提取页面后自动执行 AI 精筛
+                  </label>
+                  <label class="flex cursor-pointer items-center gap-2 text-[11px] text-zinc-300">
+                    <input
+                      type="checkbox"
+                      checked={settings().llm.rewriteComplexBlocks}
+                      onChange={(e) =>
+                        void patchSettings({
+                          llm: {
+                            ...settings().llm,
+                            rewriteComplexBlocks: e.currentTarget.checked,
+                          },
+                        })
+                      }
+                    />
+                    代码块与表格生成口语化摘要
+                  </label>
+                </div>
+
+                <Show when={settings().llm.provider !== 'chrome-ai'}>
+                  <div class="space-y-2">
+                    <Show when={settings().llm.provider === 'ollama'}>
+                      <div class="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void patchSettings({
+                              llm: { ...settings().llm, ...OLLAMA_LLM_PRESET },
+                            })
+                          }
+                          class="rounded-md border border-zinc-800 bg-zinc-950 px-2 py-1 text-[11px] text-zinc-300 hover:border-zinc-700"
+                        >
+                          Ollama (11434)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void patchSettings({
+                              llm: { ...settings().llm, ...LM_STUDIO_LLM_PRESET },
+                            })
+                          }
+                          class="rounded-md border border-zinc-800 bg-zinc-950 px-2 py-1 text-[11px] text-zinc-300 hover:border-zinc-700"
+                        >
+                          LM Studio (1234)
+                        </button>
+                      </div>
+                    </Show>
+
+                    <label class="block space-y-1">
+                      <span class="text-[11px] text-zinc-400">Base URL</span>
+                      <input
+                        type="text"
+                        value={settings().llm.baseUrl}
+                        onInput={(e) =>
+                          void patchSettings({
+                            llm: { ...settings().llm, baseUrl: e.currentTarget.value },
+                          })
+                        }
+                        placeholder="http://127.0.0.1:11434/v1"
+                        class="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-zinc-100"
+                      />
+                    </label>
+
+                    <label class="block space-y-1">
+                      <span class="text-[11px] text-zinc-400">Model</span>
+                      <input
+                        type="text"
+                        value={settings().llm.model}
+                        onInput={(e) =>
+                          void patchSettings({
+                            llm: { ...settings().llm, model: e.currentTarget.value },
+                          })
+                        }
+                        placeholder="qwen2.5:7b / gpt-4o-mini"
+                        class="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-zinc-100"
+                      />
+                    </label>
+
+                    <Show when={settings().llm.provider === 'openai-compatible'}>
+                      <label class="block space-y-1">
+                        <span class="text-[11px] text-zinc-400">API Key</span>
+                        <input
+                          type="password"
+                          value={settings().llm.apiKey}
+                          onInput={(e) =>
+                            void patchSettings({
+                              llm: { ...settings().llm, apiKey: e.currentTarget.value },
+                            })
+                          }
+                          class="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-zinc-100"
+                        />
+                      </label>
+                    </Show>
+                  </div>
+                </Show>
+
+                <div class="flex items-center gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    disabled={testingLlm()}
+                    onClick={() => void runLlmTest()}
+                    class="rounded-lg bg-zinc-800 px-2.5 py-1 text-[11px] font-medium text-zinc-100 hover:bg-zinc-700 disabled:opacity-50"
+                  >
+                    {testingLlm() ? '检测中…' : '测试可用性'}
+                  </button>
+                  <Show when={llmTest()}>
+                    {(result) => (
+                      <span
+                        class={[
+                          'truncate text-[11px]',
+                          {
+                            'text-emerald-400': result().ok,
+                            'text-red-400': !result().ok,
+                          },
+                        ]}
+                      >
+                        {result().message}
+                      </span>
+                    )}
+                  </Show>
+                </div>
+              </div>
+            </Show>
+          </section>
+
+          {/* 5. 折叠的高级设置与缓存 */}
           <section class="rounded-xl border border-zinc-800/90 bg-zinc-900/35">
             <button
               type="button"

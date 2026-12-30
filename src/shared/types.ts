@@ -18,10 +18,14 @@ export type KokoroDevicePreference = 'auto' | 'webgpu' | 'wasm';
 
 export type NoticeKind = 'info' | 'progress' | 'success' | 'warning';
 
+export type LlmProviderId = 'chrome-ai' | 'ollama' | 'openai-compatible';
+
+export type RefinementStatus = 'idle' | 'refining' | 'done' | 'error';
+
 export interface ActiveNotice {
   kind: NoticeKind;
   text: string;
-  /** Optional 0..1 progress bar for background downloads */
+  /** Optional 0..1 progress bar for background downloads or AI refinement */
   progress?: number;
   /** Epoch ms when transient notice should auto-dismiss in UI */
   expiresAt?: number;
@@ -32,6 +36,7 @@ export interface ReadableBlock {
   tag: string;
   text: string;
   isCode: boolean;
+  isTable?: boolean;
 }
 
 export interface ReadableDocument {
@@ -39,6 +44,15 @@ export interface ReadableDocument {
   url: string;
   byline?: string;
   blocks: ReadableBlock[];
+}
+
+export interface BlockRefinement {
+  blockId: string;
+  action: 'keep' | 'skip' | 'rewrite';
+  /** Short human-readable tag, e.g. '推广导流' / '导航噪音' / '代码摘要' */
+  reason?: string;
+  /** Spoken-friendly text when action === 'rewrite' */
+  spokenText?: string;
 }
 
 export interface SpeechChunk {
@@ -70,6 +84,15 @@ export interface LocalModelsConfig {
   kokoroDevice: KokoroDevicePreference;
 }
 
+export interface LlmConfig {
+  autoRefine: boolean;
+  rewriteComplexBlocks: boolean;
+  provider: LlmProviderId;
+  baseUrl: string;
+  model: string;
+  apiKey: string;
+}
+
 export interface LocalModelStatus {
   id: LocalModelId;
   label: string;
@@ -94,6 +117,7 @@ export interface WebReaderSettings {
   autoScroll: boolean;
   sidecar: SidecarConfig;
   localModels: LocalModelsConfig;
+  llm: LlmConfig;
 }
 
 export interface PlaybackSnapshot {
@@ -107,6 +131,8 @@ export interface PlaybackSnapshot {
   activeEngine: TtsProviderId | null;
   activeBackend: string | null;
   skippedBlockIds: string[];
+  refinementStatus: RefinementStatus;
+  refinements: Record<string, BlockRefinement>;
   errorMessage: string | null;
   notice: ActiveNotice | null;
   noticeMessage: string | null;
@@ -127,6 +153,9 @@ export type RuntimeMessage =
   | { type: 'GET_STATE'; tabId?: number }
   | { type: 'OPEN_SIDEPANEL' }
   | { type: 'TEST_SIDECAR'; config: SidecarConfig }
+  | { type: 'REFINE_CONTENT' }
+  | { type: 'CLEAR_REFINEMENT' }
+  | { type: 'TEST_LLM'; config: LlmConfig }
   | { type: 'GET_MODEL_STATUSES' }
   | { type: 'DOWNLOAD_MODEL'; modelId: LocalModelId }
   | { type: 'CLEAR_MODEL_CACHE'; modelId: LocalModelId | 'all' }
@@ -140,6 +169,8 @@ export type RuntimeMessage =
   | { type: 'OFFSCREEN_GET_MODEL_STATUSES'; settings: WebReaderSettings }
   | { type: 'OFFSCREEN_DOWNLOAD_MODEL'; modelId: LocalModelId; settings: WebReaderSettings }
   | { type: 'OFFSCREEN_CLEAR_MODEL_CACHE'; modelId: LocalModelId | 'all'; settings: WebReaderSettings }
+  | { type: 'OFFSCREEN_REFINE_CONTENT'; document: ReadableDocument; config: LlmConfig }
+  | { type: 'OFFSCREEN_TEST_LLM'; config: LlmConfig }
   | {
       type: 'OFFSCREEN_PROGRESS';
       tabId: number;

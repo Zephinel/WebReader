@@ -3,11 +3,26 @@ import type { ReadableBlock, ReadableDocument } from '../shared/types';
 
 export const BLOCK_ATTR = 'data-webreader-block';
 
-const BLOCK_SELECTOR = 'h1, h2, h3, h4, h5, h6, p, li, blockquote, pre';
+const BLOCK_SELECTOR = 'h1, h2, h3, h4, h5, h6, p, li, blockquote, pre, table';
 const NOISE_TAGS = new Set(['NAV', 'HEADER', 'FOOTER', 'ASIDE', 'SCRIPT', 'STYLE', 'NOSCRIPT']);
 
 function normalizeText(raw: string): string {
   return raw.replace(/\s+/g, ' ').trim();
+}
+
+function extractBlockText(el: Element): string {
+  if (el.tagName === 'TABLE') {
+    const rows = Array.from(el.querySelectorAll('tr'))
+      .map((tr) =>
+        Array.from(tr.querySelectorAll('th, td'))
+          .map((cell) => normalizeText(cell.textContent ?? ''))
+          .filter(Boolean)
+          .join(' | '),
+      )
+      .filter(Boolean);
+    return rows.join('；');
+  }
+  return normalizeText(el.textContent ?? '');
 }
 
 function isInsideNoise(el: Element): boolean {
@@ -24,8 +39,9 @@ function isInsideNoise(el: Element): boolean {
 }
 
 function isLeafBlock(el: Element): boolean {
-  if (el.tagName === 'PRE') return true;
-  return !el.querySelector('p, blockquote, pre, h1, h2, h3, h4, h5, h6');
+  if (el.tagName === 'PRE' || el.tagName === 'TABLE') return true;
+  if (el.closest('table')) return false;
+  return !el.querySelector('p, blockquote, pre, table, h1, h2, h3, h4, h5, h6');
 }
 
 /**
@@ -39,7 +55,7 @@ export function tagLiveBlocks(doc: Document): Map<string, { el: Element; text: s
 
   for (const el of candidates) {
     if (!isLeafBlock(el)) continue;
-    const text = normalizeText(el.textContent ?? '');
+    const text = extractBlockText(el);
     if (text.length < 2) continue;
 
     let id = el.getAttribute(BLOCK_ATTR);
@@ -85,7 +101,7 @@ function parseCleanedHtml(
 
   for (const node of nodes) {
     if (!isLeafBlock(node)) continue;
-    const text = normalizeText(node.textContent ?? '');
+    const text = extractBlockText(node);
     if (text.length < 2) continue;
 
     let id = node.getAttribute(BLOCK_ATTR);
@@ -103,6 +119,7 @@ function parseCleanedHtml(
       tag: node.tagName.toLowerCase(),
       text,
       isCode: node.tagName === 'PRE',
+      isTable: node.tagName === 'TABLE' ? true : undefined,
     });
   }
 
@@ -121,6 +138,7 @@ function fallbackExtractFromLiveDom(
       tag: el.tagName.toLowerCase(),
       text,
       isCode: el.tagName === 'PRE',
+      isTable: el.tagName === 'TABLE' ? true : undefined,
     });
   }
   return blocks;

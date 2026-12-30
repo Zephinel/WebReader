@@ -1,6 +1,6 @@
 # WebReader Product Specification
 
-Kind: Norm (decided product intent, D-2 and D-5) and Description of implemented Phase 1–2 behavior. Phase 3 optional LLM refinement is not yet implemented.
+Kind: Norm (decided product intent, D-2, D-5, D-7, D-8) and Description of implemented Phase 1–3 behavior.
 
 ## Scope and platform
 
@@ -16,12 +16,13 @@ WebReader combines a lightweight in-page player with an expandable Side Panel (D
 1. **Toolbar icon click (implemented in `entrypoints/reader.content/index.tsx` and `src/ui/FloatingPlayer.tsx`):** Extracts meaningful page content, highlights the active paragraph directly on the page, and shows a fixed-width **Floating Mini Player** (isolated in Shadow DOM so page styles never break it).
    - Core controls: play/pause, previous/next paragraph, playback rate, live status dot + engine/backend badge (`Sidecar`, `mili-tts`, `Kokoro`, `系统语音`, with backend or `合成中` phase), expand button (`正文`), close button (`×`), and auto-expiring / live-progress status pill (`src/ui/NoticeBanner.tsx`).
    - Direct navigation: clicking any extracted paragraph on the page jumps playback to that paragraph.
-2. **Expandable Chrome Side Panel (implemented in `entrypoints/sidepanel/App.tsx`):** Clicking `正文` (or opening the Side Panel) displays a live status header (`mode → engine (backend) · phase`), an overlay toast banner (`src/ui/NoticeBanner.tsx`), and two tabs — **正文** (cleaned, ad-free article synced to active paragraph playback with per-paragraph skip toggles) and **设置**:
+2. **Expandable Chrome Side Panel (implemented in `entrypoints/sidepanel/App.tsx`):** Clicking `正文` (or opening the Side Panel) displays a live status header (`mode → engine (backend) · phase`), an overlay toast banner (`src/ui/NoticeBanner.tsx`), and two tabs — **正文** (cleaned, ad-free article synced to active paragraph playback with per-paragraph skip toggles, one-click `AI 精筛` + `还原` buttons, and inline `AI 过滤` / `AI 口语摘要` badges per block, D-8) and **设置** (D-7):
    - **Minimal primary settings screen:**
      - **Voice mode cards:** default **智能自动** (follows the three-tier routing stack in [Architecture](architecture.md#tts-provider-architecture), with a one-click 7 MB Mandarin download prompt when uncached), plus explicit **浏览器离线 · 中文极速**, **浏览器离线 · 中英双语**, and **本机 Mac 加速** cards with inline download progress and live status badges;
-     - **Context-sensitive voice / preset selector:** displays only the voice dropdown or Sidecar model preset (`Kokoro-82M` / `Qwen3-TTS` + verified voice list) relevant to the active mode;
+     - **Context-sensitive voice / preset selector:** displays only the voice dropdown or Sidecar model preset (`Kokoro-82M` default / `Qwen3-TTS` secondary + verified voice list, D-7) relevant to the active mode;
      - **Playback rate slider** with quick presets (`1.0×` / `1.25×` / `1.5×` / `1.75×`).
-   - **Collapsible 「高级设置与缓存」 drawer (collapsed by default):** one-click reset to recommended defaults, Web Speech-only toggle, code-block policy, per-model cache inspection and clear controls, Kokoro WebGPU/WASM backend selector, and custom Sidecar endpoint / API key / connectivity test. Planned for Phase 3: optional LLM content refinement controls.
+   - **Collapsible 「AI 正文精筛（可选）」 drawer (D-8, collapsed by default):** backend switcher (Chrome Built-in AI Gemini Nano, local Ollama / LM Studio with one-click port presets, or remote OpenAI-compatible API with per-origin optional permission prompt), opt-in auto-refine toggle, complex code/table spoken-summary toggle, and availability test.
+   - **Collapsible 「高级设置与缓存」 drawer (collapsed by default):** one-click reset to recommended defaults, Web Speech-only toggle, code-block policy, per-model cache inspection and clear controls, Kokoro WebGPU/WASM backend selector, and custom Sidecar endpoint / API key / connectivity test.
 
 ## Privacy and data boundaries
 

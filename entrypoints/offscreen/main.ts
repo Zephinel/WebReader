@@ -1,3 +1,4 @@
+import { refineDocumentBlocks, testLlmConnection } from '../../src/extractor/llm-refiner';
 import { DEFAULT_SETTINGS } from '../../src/shared/storage';
 import type {
   LocalModelId,
@@ -185,6 +186,29 @@ chrome.runtime.onMessage.addListener((message: RuntimeMessage, _sender, sendResp
         broadcastModelStatuses(statuses);
         sendResponse({ ok: true, statuses });
       })().catch(() => sendResponse({ ok: false }));
+      return true;
+    }
+    case 'OFFSCREEN_REFINE_CONTENT': {
+      void refineDocumentBlocks(message.document, message.config)
+        .then((result) => sendResponse({ ok: true, result }))
+        .catch((err) =>
+          sendResponse({
+            ok: false,
+            error: err instanceof Error ? err.message : String(err),
+          }),
+        );
+      return true;
+    }
+    case 'OFFSCREEN_TEST_LLM': {
+      void testLlmConnection(message.config)
+        .then((result) => sendResponse(result))
+        .catch((err) =>
+          sendResponse({
+            ok: false,
+            message: err instanceof Error ? err.message : String(err),
+            latencyMs: 0,
+          }),
+        );
       return true;
     }
     default:
