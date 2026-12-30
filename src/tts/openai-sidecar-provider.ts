@@ -124,8 +124,8 @@ export class OpenAiSidecarProvider implements TtsProvider {
       body: JSON.stringify({
         model: config.model || 'tts-1',
         input: chunk.text,
-        voice: opts.voice || config.voice || 'alloy',
-        response_format: 'mp3',
+        voice: opts.voice || config.voice || 'Vivian',
+        response_format: 'wav',
         speed: opts.rate,
       }),
     });
@@ -137,7 +137,7 @@ export class OpenAiSidecarProvider implements TtsProvider {
     }
 
     const buffer = await res.arrayBuffer();
-    const mimeType = res.headers.get('content-type') || 'audio/mpeg';
+    const mimeType = res.headers.get('content-type') || 'audio/wav';
     return {
       kind: 'encoded',
       buffer,

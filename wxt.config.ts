@@ -14,11 +14,8 @@ export default defineConfig({
     description:
       'Selectively extract meaningful web content and read it aloud with local Sidecar and on-device TTS.',
     permissions: ['activeTab', 'scripting', 'sidePanel', 'offscreen', 'storage'],
-    optional_host_permissions: [
-      'http://localhost/*',
-      'http://127.0.0.1/*',
-      'https://*/*',
-    ],
+    host_permissions: ['http://localhost/*', 'http://127.0.0.1/*'],
+    optional_host_permissions: ['https://*/*'],
     action: {
       default_title: 'Read page with WebReader',
     },

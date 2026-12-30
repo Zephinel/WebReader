@@ -9,8 +9,8 @@ export const STORAGE_KEY = 'webreader_settings_v1';
 export const MLX_QWEN3_SIDECAR_PRESET: SidecarConfig = {
   enabled: false,
   baseUrl: 'http://127.0.0.1:8000/v1',
-  model: 'mlx-community/Qwen3-TTS-12Hz-0.6B-Base-8bit',
-  voice: 'Chelsie',
+  model: 'mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-8bit',
+  voice: 'Vivian',
   apiKey: '',
 };
 
