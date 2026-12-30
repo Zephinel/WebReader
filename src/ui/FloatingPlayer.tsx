@@ -68,10 +68,15 @@ export function FloatingPlayer(props: FloatingPlayerProps) {
         >
           <svg
             viewBox="0 0 24 24"
-            fill="currentColor"
-            class="h-5 w-5 translate-x-[1px]"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            class="h-5 w-5"
           >
-            <path d="M8 5.8c0-.9 1-1.45 1.77-.97l9.2 5.7c.72.45.72 1.49 0 1.94l-9.2 5.7C9 18.65 8 18.1 8 17.2V5.8Z" />
+            <polygon points="4.8 5 15.1 12 4.8 19 4.8 5" fill="currentColor" stroke="none" />
+            <path d="M17.5 8.6a4.8 4.8 0 0 1 0 6.8" />
           </svg>
         </button>
 

@@ -126,34 +126,56 @@ export function batchBlocksForLlm(
 
 function buildSystemPrompt(rewriteComplexBlocks: boolean): string {
   const rewriteRule = rewriteComplexBlocks
-    ? '- For valuable [CODE] or [TABLE] blocks, you MAY output "action":"rewrite" with a concise 1-2 sentence spoken summary in "spokenText" and short "reason" ("代码摘要" or "表格摘要"). Never rewrite normal prose paragraphs.'
-    : '- Never rewrite blocks; only output "skip" for noise.';
+    ? [
+        '- For valuable [CODE] or [TABLE] blocks that belong to the main article, keep them in "verdicts" as "keep" AND add an entry in "rewrites": [{"blockId":"...","spokenText":"1-2句自然口语摘要","reason":"代码摘要"|"表格摘要"}]. Never rewrite normal prose paragraphs.',
+      ]
+    : ['- Do NOT output "rewrites".'];
 
   return [
-    'You filter web page blocks before text-to-speech audio reading.',
-    'Mark a block as "skip" ONLY when it is NOT genuine article body prose, including:',
-    '1. Video/card carousel items, clickbait video titles, video durations (e.g. "07:04"), "秒懂百科" / "秒懂TA" cards;',
-    '2. Encyclopedia/site UI controls, stats, disambiguation prompts ("展开5个同名词条", "浏览次数", "编辑次数", "词条统计", "相关星图");',
-    '3. Ads, sponsored promos, QR code / WeChat follow / newsletter CTAs, related-article lists, cookie/login prompts, navigation breadcrumbs.',
-    'Keep real article headings, definitions, narrative paragraphs, quotes, and informative lists.',
-    rewriteRule,
-    'Output STRICT JSON only (no markdown fences, no extra text). Omit blocks that should be kept.',
-    'Example input:',
-    '[b-1] (p) 展开5个同名词条',
-    '[b-2] (p) 机器人动画的终极祖师爷！47年前的高达凭什么改变世界？',
-    '[b-3] (p) 《机动战士高达》是日升工作室制作的原创科幻电视动画系列，首作于1979年播出。',
-    'Example output:',
-    '{"decisions":[{"blockId":"b-1","action":"skip","reason":"词条UI"},{"blockId":"b-2","action":"skip","reason":"视频卡片"}]}',
+    'You are a strict content editor filtering extracted web page blocks before text-to-speech audio reading.',
+    'Goal: KEEP ONLY the genuine, coherent main content of this page (the actual article, encyclopedia entry body, essay, or documentation that a listener wants read aloud from start to finish), and SKIP EVERYTHING ELSE.',
+    '',
+    'Step 1 ("mainContentNote"): In ONE short sentence, identify what the real main body of this page is and which block IDs form it.',
+    'Step 2 ("verdicts"): Classify EVERY block ID in the input as either:',
+    '- "keep" — clearly part of the coherent main article / encyclopedia body.',
+    '- "skip:<2-6字原因>" — NOT part of the coherent main body.',
+    '',
+    'You MUST mark a block as "skip:<原因>" if it is ANY of the following:',
+    '1. Video / short-video / media carousel titles or descriptions (clickbait titles with "！" / "？", "【...】" video tags, fan edits, rankings, "秒懂百科" / "秒懂TA" cards).',
+    '2. Embedded UGC / community / related-article feeds & teaser cards (e.g. Baidu Baike "TA说" / "分享你的世界", recommended essays/commentaries/news cards where a standalone clickbait title is followed by a 1-2 sentence excerpt jumping to unrelated opinions/subtopics instead of continuing the main body).',
+    '3. Sidebar widgets, page metadata/stats/rankings, gallery captions, related-topic maps ("词条统计", "相关星图", "概述图", hot-search / software download lists).',
+    '4. Site UI chrome, disambiguation links ("展开N个同名词条"), navigation, breadcrumbs, redundant short taglines repeated verbatim in the opening paragraph, ads, sponsored promos, author/WeChat/QR/newsletter CTAs, comments, copyright footers.',
+    '',
+    'IMPORTANT:',
+    '- On noisy encyclopedia, wiki, or portal pages, 70%-95% of extracted blocks can be surrounding video strips, UGC recommendation feeds, and sidebar noise. NEVER keep noise blocks just to keep a quota; skip the entire video strip and entire recommendation feed cleanly.',
+    '- Keep ALL genuine main-body headings, definitions, narrative paragraphs, informative lists, and quotes without skipping real prose.',
+    ...rewriteRule,
+    '',
+    'Output STRICT JSON only (no markdown fences, no extra text). Format:',
+    '{"mainContentNote":"《机动战士高达》百科词条正文为b-11至b-14，其余为顶部视频卡片与下方TA说推荐文章。","verdicts":{"b-1":"skip:视频卡片","b-2":"skip:视频卡片","b-11":"keep","b-15":"skip:TA说推荐"}}',
   ].join('\n');
 }
 
-function buildUserPrompt(title: string, batch: ReadableBlock[]): string {
+function buildUserPrompt(
+  doc: ReadableDocument,
+  batch: ReadableBlock[],
+  startOffset: number,
+): string {
   const lines = batch.map((b) => {
     const kind = b.isCode ? '[CODE] ' : b.isTable ? '[TABLE] ' : '';
-    const snippet = b.text.length > 500 ? `${b.text.slice(0, 500)}…` : b.text;
+    const snippet = b.text.length > 450 ? `${b.text.slice(0, 450)}…` : b.text;
     return `[${b.id}] (${b.tag}) ${kind}${snippet}`;
   });
-  return `Article title: ${title}\n\nBlocks:\n${lines.join('\n')}`;
+  const total = doc.blocks.length;
+  const rangeLabel = `${startOffset + 1}-${startOffset + batch.length} / ${total}`;
+  return [
+    `Page title: ${doc.title}`,
+    doc.url ? `Page URL: ${doc.url}` : '',
+    `Blocks (${rangeLabel}):`,
+    ...lines,
+  ]
+    .filter(Boolean)
+    .join('\n');
 }
 
 function extractJsonPayload(raw: string): unknown {
@@ -179,8 +201,9 @@ function extractJsonPayload(raw: string): unknown {
 }
 
 /**
- * Parses and validates LLM JSON decisions against the batch's actual blocks.
- * Enforces safety guardrails so hallucinated IDs or accidental over-skipping never break reading.
+ * Parses and validates LLM JSON verdicts/decisions against the batch's actual blocks.
+ * Supports both the primary `{ verdicts, rewrites }` schema (explicit keep/skip per block)
+ * and legacy `{ decisions }` arrays, enforcing strict blockId and code/table rewrite checks.
  */
 export function parseRefinementResponse(
   rawText: string,
@@ -188,9 +211,60 @@ export function parseRefinementResponse(
   rewriteComplexBlocks: boolean,
 ): BlockRefinement[] {
   const parsed = extractJsonPayload(rawText) as
-    | { decisions?: unknown; items?: unknown }
+    | {
+        verdicts?: Record<string, unknown>;
+        rewrites?: unknown;
+        decisions?: unknown;
+        items?: unknown;
+      }
     | unknown[];
 
+  const blockMap = new Map(batch.map((b) => [b.id, b]));
+  const acceptedMap = new Map<string, BlockRefinement>();
+
+  // 1. Primary schema: { verdicts: { "b-1": "keep" | "skip:原因" }, rewrites?: [...] }
+  if (parsed && !Array.isArray(parsed) && parsed.verdicts && typeof parsed.verdicts === 'object') {
+    for (const [rawId, rawVal] of Object.entries(parsed.verdicts)) {
+      const blockId = rawId.trim();
+      if (!blockMap.has(blockId) || typeof rawVal !== 'string') continue;
+      const val = rawVal.trim();
+      if (/^skip(?:\s*[:：\-]\s*(.*))?$/i.test(val)) {
+        const match = val.match(/^skip(?:\s*[:：\-]\s*(.*))?$/i);
+        const reason = match?.[1]?.trim().slice(0, 16) || '非正文噪音';
+        acceptedMap.set(blockId, { blockId, action: 'skip', reason });
+      }
+    }
+  }
+
+  if (
+    rewriteComplexBlocks &&
+    parsed &&
+    !Array.isArray(parsed) &&
+    Array.isArray(parsed.rewrites)
+  ) {
+    for (const entry of parsed.rewrites) {
+      if (!entry || typeof entry !== 'object') continue;
+      const obj = entry as Record<string, unknown>;
+      const blockId = typeof obj.blockId === 'string' ? obj.blockId.trim() : '';
+      const block = blockMap.get(blockId);
+      if (!block || (!block.isCode && !block.isTable)) continue;
+      if (typeof obj.spokenText !== 'string' || obj.spokenText.trim().length < 4) continue;
+      const reason =
+        typeof obj.reason === 'string' && obj.reason.trim()
+          ? obj.reason.trim().slice(0, 16)
+          : block.isTable
+            ? '表格摘要'
+            : '代码摘要';
+      acceptedMap.set(blockId, {
+        blockId,
+        action: 'rewrite',
+        reason,
+        spokenText: obj.spokenText.trim(),
+      });
+    }
+  }
+
+  // 2. Legacy / fallback schema: { decisions: [...] } or top-level array
   const rawList = Array.isArray(parsed)
     ? parsed
     : Array.isArray(parsed?.decisions)
@@ -199,16 +273,12 @@ export function parseRefinementResponse(
         ? parsed.items
         : [];
 
-  const blockMap = new Map(batch.map((b) => [b.id, b]));
-  const accepted: BlockRefinement[] = [];
-  const seen = new Set<string>();
-
   for (const entry of rawList) {
     if (!entry || typeof entry !== 'object') continue;
     const obj = entry as Record<string, unknown>;
     const blockId = typeof obj.blockId === 'string' ? obj.blockId.trim() : '';
     const block = blockMap.get(blockId);
-    if (!block || seen.has(blockId)) continue;
+    if (!block || acceptedMap.has(blockId)) continue;
 
     const action = obj.action;
     const reason =
@@ -217,11 +287,10 @@ export function parseRefinementResponse(
         : undefined;
 
     if (action === 'skip') {
-      seen.add(blockId);
-      accepted.push({
+      acceptedMap.set(blockId, {
         blockId,
         action: 'skip',
-        reason: reason ?? '噪音/推广',
+        reason: reason ?? '非正文噪音',
       });
     } else if (
       action === 'rewrite' &&
@@ -230,8 +299,7 @@ export function parseRefinementResponse(
       typeof obj.spokenText === 'string' &&
       obj.spokenText.trim().length >= 4
     ) {
-      seen.add(blockId);
-      accepted.push({
+      acceptedMap.set(blockId, {
         blockId,
         action: 'rewrite',
         reason: reason ?? (block.isTable ? '表格摘要' : '代码摘要'),
@@ -240,21 +308,7 @@ export function parseRefinementResponse(
     }
   }
 
-  // Guardrail: only protect long-prose paragraphs (>= 40 chars) from wholesale accidental deletion.
-  // Short card/carousel batches (like Baidu Baike video strips) are allowed to be skipped completely.
-  const longProseBlocks = batch.filter(
-    (b) => !b.isCode && !b.isTable && b.text.length >= 40,
-  );
-  const skippedLongProse = accepted.filter((item) => {
-    if (item.action !== 'skip') return false;
-    const b = blockMap.get(item.blockId);
-    return Boolean(b && !b.isCode && !b.isTable && b.text.length >= 40);
-  });
-  if (longProseBlocks.length >= 4 && skippedLongProse.length / longProseBlocks.length > 0.85) {
-    return accepted.filter((item) => item.action !== 'skip');
-  }
-
-  return accepted;
+  return Array.from(acceptedMap.values());
 }
 
 /**
@@ -627,10 +681,12 @@ export async function refineDocumentBlocks(
   } = {},
 ): Promise<RefinementResult> {
   const isSmallLocal = config.provider === 'chrome-ai';
+  // Give cloud & local Ollama models holistic whole-page visibility (up to 100 blocks / 16K chars)
+  // so they can see the real article alongside surrounding video strips and recommendation feeds.
   const batches = batchBlocksForLlm(
     doc.blocks,
-    isSmallLocal ? 1600 : 2800,
-    isSmallLocal ? 12 : 20,
+    isSmallLocal ? 1600 : 16000,
+    isSmallLocal ? 12 : 100,
   );
   if (batches.length === 0) {
     return { refinements: {}, skippedCount: 0, rewrittenCount: 0 };
@@ -658,6 +714,7 @@ export async function refineDocumentBlocks(
 
     try {
       let parseFailures = 0;
+      let offset = 0;
       for (let i = 0; i < batches.length; i += 1) {
         if (options.signal?.aborted) {
           throw new DOMException('Aborted', 'AbortError');
@@ -674,7 +731,7 @@ export async function refineDocumentBlocks(
           i === 0 ? warmup : await createChromeAiSession(systemPrompt, undefined, options.signal);
         try {
           const raw = await withTimeout(
-            session.prompt(buildUserPrompt(doc.title, batch), { signal: options.signal }),
+            session.prompt(buildUserPrompt(doc, batch, offset), { signal: options.signal }),
             35_000,
             'Chrome 内置 AI 精筛',
           );
@@ -687,6 +744,7 @@ export async function refineDocumentBlocks(
         } finally {
           if (i > 0) session.destroy?.();
         }
+        offset += batch.length;
       }
       if (parseFailures === batches.length) {
         throw new Error(
@@ -697,6 +755,7 @@ export async function refineDocumentBlocks(
       warmup.destroy?.();
     }
   } else {
+    let offset = 0;
     for (let i = 0; i < batches.length; i += 1) {
       if (options.signal?.aborted) {
         throw new DOMException('Aborted', 'AbortError');
@@ -709,7 +768,7 @@ export async function refineDocumentBlocks(
         stageLabel: `正在用 AI 精筛正文 (${i + 1}/${batches.length})…`,
       });
 
-      const userPrompt = buildUserPrompt(doc.title, batch);
+      const userPrompt = buildUserPrompt(doc, batch, offset);
       const raw = await promptOpenAiCompatible(
         config,
         systemPrompt,
@@ -721,6 +780,7 @@ export async function refineDocumentBlocks(
       for (const item of decisions) {
         refinements[item.blockId] = item;
       }
+      offset += batch.length;
     }
   }
 
@@ -735,6 +795,11 @@ export async function refineDocumentBlocks(
   for (const item of Object.values(refinements)) {
     if (item.action === 'skip') skippedCount += 1;
     if (item.action === 'rewrite') rewrittenCount += 1;
+  }
+
+  // Document-level sanity guard: never let an aberrant response wipe out 100% of a multi-block page.
+  if (doc.blocks.length >= 2 && skippedCount >= doc.blocks.length) {
+    throw new Error('AI 误将全部段落标记为跳过，已自动保留原文');
   }
 
   return { refinements, skippedCount, rewrittenCount };

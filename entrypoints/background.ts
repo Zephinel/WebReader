@@ -307,7 +307,15 @@ export default defineBackground(() => {
     if (!doc) return;
     const settings = await loadSettings();
 
-    const mergedSkipped = new Set(session.snapshot.skippedBlockIds);
+    // Replace previous AI-skipped IDs while preserving any blocks manually skipped by the user.
+    const prevAiSkipped = new Set(
+      Object.values(session.snapshot.refinements)
+        .filter((r) => r.action === 'skip')
+        .map((r) => r.blockId),
+    );
+    const mergedSkipped = new Set(
+      session.snapshot.skippedBlockIds.filter((id) => !prevAiSkipped.has(id)),
+    );
     for (const item of Object.values(result.refinements)) {
       if (item.action === 'skip') {
         mergedSkipped.add(item.blockId);
@@ -341,6 +349,7 @@ export default defineBackground(() => {
         refinementStatus: 'done',
         refinements: result.refinements,
         currentChunkIndex: nextChunkIdx,
+        currentBlockId: nextChunks[nextChunkIdx]?.blockId ?? null,
       },
       { kind: 'success', text: summaryText, expiresAt: Date.now() + 4000 },
     );
