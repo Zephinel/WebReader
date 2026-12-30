@@ -13,7 +13,7 @@ export interface SidecarHealthResult {
 
 export async function testSidecarConnection(
   config: SidecarConfig,
-  fetchImpl: typeof fetch = fetch,
+  fetchImpl: typeof fetch = (...args) => globalThis.fetch(...args),
 ): Promise<SidecarHealthResult> {
   const baseUrl = normalizeBaseUrl(config.baseUrl);
   if (!baseUrl) {
@@ -79,7 +79,10 @@ export class OpenAiSidecarProvider implements TtsProvider {
   private lastHealthyAt = 0;
   private lastHealthy = false;
 
-  constructor(getConfig: () => SidecarConfig, fetchImpl: typeof fetch = fetch) {
+  constructor(
+    getConfig: () => SidecarConfig,
+    fetchImpl: typeof fetch = (...args) => globalThis.fetch(...args),
+  ) {
     this.getConfig = getConfig;
     this.fetchImpl = fetchImpl;
   }
@@ -117,7 +120,8 @@ export class OpenAiSidecarProvider implements TtsProvider {
       headers.Authorization = `Bearer ${config.apiKey.trim()}`;
     }
 
-    const res = await this.fetchImpl(`${baseUrl}/audio/speech`, {
+    const doFetch = this.fetchImpl;
+    const res = await doFetch(`${baseUrl}/audio/speech`, {
       method: 'POST',
       headers,
       signal: opts.signal,

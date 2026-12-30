@@ -106,4 +106,24 @@ describe('TtsRouter and OpenAiSidecarProvider', () => {
     expect(payload.kind).toBe('encoded');
     expect(payload.buffer.byteLength).toBe(4);
   });
+
+  it('invokes fetch without binding `this` to the provider instance (prevents Window Illegal invocation)', async () => {
+    const fakeAudio = new Uint8Array([9, 8]).buffer;
+    const strictWindowFetch = function (this: unknown) {
+      if (this instanceof OpenAiSidecarProvider) {
+        throw new TypeError("Failed to execute 'fetch' on 'Window': Illegal invocation");
+      }
+      return Promise.resolve(
+        new Response(fakeAudio, { status: 200, headers: { 'content-type': 'audio/wav' } }),
+      );
+    } as unknown as typeof fetch;
+
+    const cfg = { ...MLX_QWEN3_SIDECAR_PRESET, enabled: true };
+    const provider = new OpenAiSidecarProvider(() => cfg, strictWindowFetch);
+    const payload = await provider.synthesize(zhChunk, {
+      rate: 1.0,
+      signal: new AbortController().signal,
+    });
+    expect(payload.buffer.byteLength).toBe(2);
+  });
 });
