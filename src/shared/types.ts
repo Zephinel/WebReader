@@ -2,11 +2,19 @@ export type ChunkLang = 'zh' | 'en' | 'mixed';
 
 export type TtsProviderId = 'sidecar' | 'mili-tts' | 'kokoro' | 'web-speech';
 
+export type LocalModelId = 'mili-tts' | 'kokoro';
+
 export type TtsRoutingMode = 'auto' | TtsProviderId;
 
 export type CodeBlockPolicy = 'skip' | 'placeholder' | 'read';
 
 export type PlaybackStatus = 'idle' | 'extracting' | 'loading' | 'playing' | 'paused' | 'error';
+
+export type ModelCacheStatus = 'not-downloaded' | 'downloading' | 'ready' | 'error';
+
+export type MiliVoiceId = 'suqing' | 'luchuan' | 'linxi';
+
+export type KokoroDevicePreference = 'auto' | 'webgpu' | 'wasm';
 
 export interface ReadableBlock {
   id: string;
@@ -45,12 +53,36 @@ export interface SidecarConfig {
   apiKey: string;
 }
 
+export interface LocalModelsConfig {
+  miliVoice: MiliVoiceId;
+  kokoroVoice: string;
+  kokoroDevice: KokoroDevicePreference;
+}
+
+export interface LocalModelStatus {
+  id: LocalModelId;
+  label: string;
+  status: ModelCacheStatus;
+  /** 0..1 download/load progress */
+  progress: number;
+  /** Bytes currently cached in OPFS / Cache API */
+  cachedBytes: number;
+  /** Estimated total bytes to download */
+  estimatedBytes: number;
+  /** Active runtime backend once initialized (e.g. 'wasm-simd', 'webgpu-fp16', 'wasm-q8') */
+  backend?: string;
+  errorMessage?: string | null;
+}
+
+export type LocalModelStatusMap = Record<LocalModelId, LocalModelStatus>;
+
 export interface WebReaderSettings {
   routingMode: TtsRoutingMode;
   playbackRate: number;
   codeBlockPolicy: CodeBlockPolicy;
   autoScroll: boolean;
   sidecar: SidecarConfig;
+  localModels: LocalModelsConfig;
 }
 
 export interface PlaybackSnapshot {
@@ -81,10 +113,17 @@ export type RuntimeMessage =
   | { type: 'GET_STATE'; tabId?: number }
   | { type: 'OPEN_SIDEPANEL' }
   | { type: 'TEST_SIDECAR'; config: SidecarConfig }
+  | { type: 'GET_MODEL_STATUSES' }
+  | { type: 'DOWNLOAD_MODEL'; modelId: LocalModelId }
+  | { type: 'CLEAR_MODEL_CACHE'; modelId: LocalModelId | 'all' }
+  | { type: 'MODEL_STATUS_UPDATED'; statuses: LocalModelStatusMap }
   | { type: 'STATE_UPDATED'; snapshot: PlaybackSnapshot }
   | { type: 'OFFSCREEN_PLAY'; tabId: number; chunks: SpeechChunk[]; startIndex: number; settings: WebReaderSettings; skippedBlockIds: string[] }
   | { type: 'OFFSCREEN_PAUSE' }
   | { type: 'OFFSCREEN_RESUME' }
   | { type: 'OFFSCREEN_STOP' }
   | { type: 'OFFSCREEN_SET_RATE'; rate: number }
+  | { type: 'OFFSCREEN_GET_MODEL_STATUSES'; settings: WebReaderSettings }
+  | { type: 'OFFSCREEN_DOWNLOAD_MODEL'; modelId: LocalModelId; settings: WebReaderSettings }
+  | { type: 'OFFSCREEN_CLEAR_MODEL_CACHE'; modelId: LocalModelId | 'all'; settings: WebReaderSettings }
   | { type: 'OFFSCREEN_PROGRESS'; tabId: number; chunkIndex: number; blockId: string; activeEngine: TtsProviderId; status: PlaybackStatus; noticeMessage?: string | null; errorMessage?: string | null };

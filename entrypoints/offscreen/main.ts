@@ -1,18 +1,65 @@
 import { DEFAULT_SETTINGS } from '../../src/shared/storage';
-import type { RuntimeMessage, WebReaderSettings } from '../../src/shared/types';
+import type {
+  LocalModelId,
+  LocalModelStatusMap,
+  RuntimeMessage,
+  WebReaderSettings,
+} from '../../src/shared/types';
 import { StreamingAudioQueue } from '../../src/tts/audio-queue';
+import { KokoroBrowserProvider } from '../../src/tts/kokoro-browser-provider';
+import { MiliTtsProvider } from '../../src/tts/mili-tts-provider';
 import { OpenAiSidecarProvider } from '../../src/tts/openai-sidecar-provider';
-import { TtsRouter } from '../../src/tts/provider';
+import { TtsRouter, type TtsProvider } from '../../src/tts/provider';
 import { WebSpeechProvider } from '../../src/tts/web-speech-provider';
 
 let currentSettings: WebReaderSettings = DEFAULT_SETTINGS;
 let currentTabId = -1;
 
 const sidecarProvider = new OpenAiSidecarProvider(() => currentSettings.sidecar);
+const miliProvider = new MiliTtsProvider(() => currentSettings.localModels);
+const kokoroProvider = new KokoroBrowserProvider(() => currentSettings.localModels);
 const webSpeechProvider = new WebSpeechProvider();
 
-// Phase 2 will register `mili-tts` (WASM) and `kokoro` (WebGPU/WASM) providers here.
-const router = new TtsRouter([sidecarProvider, webSpeechProvider]);
+async function collectModelStatuses(): Promise<LocalModelStatusMap> {
+  const [mili, kokoro] = await Promise.all([
+    miliProvider.getModelStatus(),
+    kokoroProvider.getModelStatus(),
+  ]);
+  return {
+    'mili-tts': mili,
+    kokoro,
+  };
+}
+
+function broadcastModelStatuses(statuses: LocalModelStatusMap): void {
+  chrome.runtime
+    .sendMessage({
+      type: 'MODEL_STATUS_UPDATED',
+      statuses,
+    } satisfies RuntimeMessage)
+    .catch(() => {});
+}
+
+async function runModelDownload(modelId: LocalModelId): Promise<LocalModelStatusMap> {
+  const target = modelId === 'mili-tts' ? miliProvider : kokoroProvider;
+  await target.downloadModel(() => {
+    void collectModelStatuses().then(broadcastModelStatuses);
+  });
+  const finalStatuses = await collectModelStatuses();
+  broadcastModelStatuses(finalStatuses);
+  return finalStatuses;
+}
+
+const router = new TtsRouter(
+  [sidecarProvider, miliProvider, kokoroProvider, webSpeechProvider],
+  {
+    onAutoDownload: (provider: TtsProvider) => {
+      if (provider.id === 'mili-tts' || provider.id === 'kokoro') {
+        void runModelDownload(provider.id);
+      }
+    },
+  },
+);
 
 const queue = new StreamingAudioQueue(router, (event) => {
   if (currentTabId < 0) return;
@@ -63,6 +110,33 @@ chrome.runtime.onMessage.addListener((message: RuntimeMessage, _sender, sendResp
       queue.setRate(message.rate);
       sendResponse({ ok: true });
       return false;
+    }
+    case 'OFFSCREEN_GET_MODEL_STATUSES': {
+      currentSettings = message.settings;
+      void collectModelStatuses().then((statuses) => sendResponse({ ok: true, statuses }));
+      return true;
+    }
+    case 'OFFSCREEN_DOWNLOAD_MODEL': {
+      currentSettings = message.settings;
+      void runModelDownload(message.modelId).then((statuses) =>
+        sendResponse({ ok: true, statuses }),
+      );
+      return true;
+    }
+    case 'OFFSCREEN_CLEAR_MODEL_CACHE': {
+      currentSettings = message.settings;
+      void (async () => {
+        if (message.modelId === 'all' || message.modelId === 'mili-tts') {
+          await miliProvider.clearModelCache();
+        }
+        if (message.modelId === 'all' || message.modelId === 'kokoro') {
+          await kokoroProvider.clearModelCache();
+        }
+        const statuses = await collectModelStatuses();
+        broadcastModelStatuses(statuses);
+        sendResponse({ ok: true, statuses });
+      })();
+      return true;
     }
     default:
       return false;

@@ -4,12 +4,17 @@ import type { SpeechChunk, WebReaderSettings } from '../src/shared/types';
 import { OpenAiSidecarProvider, testSidecarConnection } from '../src/tts/openai-sidecar-provider';
 import { TtsRouter, type TtsProvider } from '../src/tts/provider';
 
-function makeStubProvider(id: TtsProvider['id'], ready: boolean): TtsProvider {
+function makeStubProvider(
+  id: TtsProvider['id'],
+  ready: boolean,
+  extra?: Partial<TtsProvider>,
+): TtsProvider {
   return {
     id,
     label: id,
     mode: id === 'web-speech' ? 'direct' : 'audio',
     isReady: async () => ready,
+    ...extra,
   };
 }
 
@@ -27,6 +32,14 @@ const enChunk: SpeechChunk = {
   sentenceIndex: 0,
   text: 'Hello, this is an English sentence.',
   lang: 'en',
+};
+
+const mixedChunk: SpeechChunk = {
+  index: 2,
+  blockId: 'b-3',
+  sentenceIndex: 0,
+  text: '使用 WebGPU 在 Chrome Offscreen Document 里运行模型。',
+  lang: 'mixed',
 };
 
 describe('TtsRouter and OpenAiSidecarProvider', () => {
@@ -56,22 +69,54 @@ describe('TtsRouter and OpenAiSidecarProvider', () => {
     expect(offlineDecision.noticeMessage).toContain('Sidecar');
   });
 
-  it('routes Mandarin to mili-tts and English to kokoro when on-device engines are ready', async () => {
+  it('routes Mandarin to mili-tts, English and mixed to kokoro, and never sends pure English to mili-tts', async () => {
     const settings: WebReaderSettings = {
       ...DEFAULT_SETTINGS,
       routingMode: 'auto',
       sidecar: { ...MLX_QWEN3_SIDECAR_PRESET, enabled: false },
     };
 
-    const router = new TtsRouter([
+    const bothReady = new TtsRouter([
       makeStubProvider('sidecar', false),
       makeStubProvider('mili-tts', true),
       makeStubProvider('kokoro', true),
       makeStubProvider('web-speech', true),
     ]);
 
-    expect((await router.resolve(zhChunk, settings)).provider.id).toBe('mili-tts');
-    expect((await router.resolve(enChunk, settings)).provider.id).toBe('kokoro');
+    expect((await bothReady.resolve(zhChunk, settings)).provider.id).toBe('mili-tts');
+    expect((await bothReady.resolve(enChunk, settings)).provider.id).toBe('kokoro');
+    expect((await bothReady.resolve(mixedChunk, settings)).provider.id).toBe('kokoro');
+
+    // When only mili-tts is cached, pure English falls back to web-speech instead of Mandarin-only mili-tts.
+    const miliOnly = new TtsRouter([
+      makeStubProvider('sidecar', false),
+      makeStubProvider('mili-tts', true),
+      makeStubProvider('kokoro', false),
+      makeStubProvider('web-speech', true),
+    ]);
+
+    expect((await miliOnly.resolve(zhChunk, settings)).provider.id).toBe('mili-tts');
+    expect((await miliOnly.resolve(enChunk, settings)).provider.id).toBe('web-speech');
+  });
+
+  it('triggers background download and falls back to Web Speech when explicit on-device model is not yet cached', async () => {
+    const onAutoDownload = vi.fn();
+    const miliStub = makeStubProvider('mili-tts', false, {
+      downloadModel: vi.fn(),
+    });
+    const router = new TtsRouter(
+      [miliStub, makeStubProvider('web-speech', true)],
+      { onAutoDownload },
+    );
+
+    const decision = await router.resolve(zhChunk, {
+      ...DEFAULT_SETTINGS,
+      routingMode: 'mili-tts',
+    });
+
+    expect(decision.provider.id).toBe('web-speech');
+    expect(decision.noticeMessage).toContain('正在后台准备');
+    expect(onAutoDownload).toHaveBeenCalledWith(miliStub);
   });
 
   it('posts OpenAI-compatible payload to /audio/speech and checks health via /models', async () => {
@@ -104,7 +149,9 @@ describe('TtsRouter and OpenAiSidecarProvider', () => {
       signal: new AbortController().signal,
     });
     expect(payload.kind).toBe('encoded');
-    expect(payload.buffer.byteLength).toBe(4);
+    if (payload.kind === 'encoded') {
+      expect(payload.buffer.byteLength).toBe(4);
+    }
   });
 
   it('invokes fetch without binding `this` to the provider instance (prevents Window Illegal invocation)', async () => {
@@ -124,6 +171,9 @@ describe('TtsRouter and OpenAiSidecarProvider', () => {
       rate: 1.0,
       signal: new AbortController().signal,
     });
-    expect(payload.buffer.byteLength).toBe(2);
+    expect(payload.kind).toBe('encoded');
+    if (payload.kind === 'encoded') {
+      expect(payload.buffer.byteLength).toBe(2);
+    }
   });
 });

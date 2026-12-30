@@ -1,4 +1,4 @@
-import type { SidecarConfig, WebReaderSettings } from './types';
+import type { LocalModelsConfig, SidecarConfig, WebReaderSettings } from './types';
 
 export const STORAGE_KEY = 'webreader_settings_v1';
 
@@ -25,12 +25,19 @@ export const MLX_QWEN3_SIDECAR_PRESET: SidecarConfig = {
   apiKey: '',
 };
 
+export const DEFAULT_LOCAL_MODELS: LocalModelsConfig = {
+  miliVoice: 'suqing',
+  kokoroVoice: 'zf_001',
+  kokoroDevice: 'auto',
+};
+
 export const DEFAULT_SETTINGS: WebReaderSettings = {
   routingMode: 'auto',
   playbackRate: 1.0,
   codeBlockPolicy: 'placeholder',
   autoScroll: true,
   sidecar: { ...MLX_KOKORO_SIDECAR_PRESET },
+  localModels: { ...DEFAULT_LOCAL_MODELS },
 };
 
 export function mergeSettings(
@@ -43,17 +50,28 @@ export function mergeSettings(
     sidecar: patch.sidecar
       ? { ...current.sidecar, ...patch.sidecar }
       : { ...current.sidecar },
+    localModels: patch.localModels
+      ? { ...current.localModels, ...patch.localModels }
+      : { ...current.localModels },
   };
 }
 
 export async function loadSettings(): Promise<WebReaderSettings> {
   if (typeof chrome === 'undefined' || !chrome.storage?.local) {
-    return { ...DEFAULT_SETTINGS, sidecar: { ...DEFAULT_SETTINGS.sidecar } };
+    return {
+      ...DEFAULT_SETTINGS,
+      sidecar: { ...DEFAULT_SETTINGS.sidecar },
+      localModels: { ...DEFAULT_SETTINGS.localModels },
+    };
   }
   const result = await chrome.storage.local.get(STORAGE_KEY);
   const stored = result[STORAGE_KEY] as Partial<WebReaderSettings> | undefined;
   if (!stored) {
-    return { ...DEFAULT_SETTINGS, sidecar: { ...DEFAULT_SETTINGS.sidecar } };
+    return {
+      ...DEFAULT_SETTINGS,
+      sidecar: { ...DEFAULT_SETTINGS.sidecar },
+      localModels: { ...DEFAULT_SETTINGS.localModels },
+    };
   }
   return mergeSettings(DEFAULT_SETTINGS, stored);
 }

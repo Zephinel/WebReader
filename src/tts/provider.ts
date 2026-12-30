@@ -1,4 +1,9 @@
-import type { SpeechChunk, TtsProviderId, WebReaderSettings } from '../shared/types';
+import type {
+  LocalModelStatus,
+  SpeechChunk,
+  TtsProviderId,
+  WebReaderSettings,
+} from '../shared/types';
 
 export interface SynthesizeOptions {
   rate: number;
@@ -6,11 +11,17 @@ export interface SynthesizeOptions {
   signal: AbortSignal;
 }
 
-export interface AudioPayload {
-  kind: 'encoded';
-  buffer: ArrayBuffer;
-  mimeType: string;
-}
+export type AudioPayload =
+  | {
+      kind: 'encoded';
+      buffer: ArrayBuffer;
+      mimeType: string;
+    }
+  | {
+      kind: 'pcm';
+      samples: Float32Array;
+      sampleRate: number;
+    };
 
 export interface DirectSpeechResult {
   kind: 'direct';
@@ -20,7 +31,7 @@ export type TtsSynthesisOutput = AudioPayload | DirectSpeechResult;
 
 /**
  * Unified TTS Provider contract (D-4).
- * Decoded providers return audio bytes for Offscreen Web Audio playback;
+ * Audio providers return encoded bytes or raw Float32 PCM for Offscreen Web Audio playback;
  * direct providers (such as Web Speech API) play audio natively.
  */
 export interface TtsProvider {
@@ -30,6 +41,10 @@ export interface TtsProvider {
   isReady(): Promise<boolean>;
   synthesize?(chunk: SpeechChunk, opts: SynthesizeOptions): Promise<AudioPayload>;
   speakDirect?(chunk: SpeechChunk, opts: SynthesizeOptions): Promise<DirectSpeechResult>;
+  /** Optional lifecycle hooks for downloadable on-device models (Phase 2). */
+  getModelStatus?(): Promise<LocalModelStatus>;
+  downloadModel?(onStatus?: (status: LocalModelStatus) => void): Promise<LocalModelStatus>;
+  clearModelCache?(): Promise<LocalModelStatus>;
   pause?(): void;
   resume?(): void;
   stop?(): void;
@@ -47,11 +62,16 @@ export interface RouteDecision {
  */
 export class TtsRouter {
   private providers = new Map<TtsProviderId, TtsProvider>();
+  private onAutoDownload?: (provider: TtsProvider) => void;
 
-  constructor(providers: TtsProvider[]) {
+  constructor(
+    providers: TtsProvider[],
+    options?: { onAutoDownload?: (provider: TtsProvider) => void },
+  ) {
     for (const provider of providers) {
       this.providers.set(provider.id, provider);
     }
+    this.onAutoDownload = options?.onAutoDownload;
   }
 
   get(id: TtsProviderId): TtsProvider | undefined {
@@ -70,6 +90,17 @@ export class TtsRouter {
       if (selected && (await selected.isReady())) {
         return { provider: selected, noticeMessage: null };
       }
+
+      // If the user explicitly chose a downloadable on-device model that isn't cached yet,
+      // trigger background download while speaking immediately via Web Speech.
+      if (selected?.downloadModel) {
+        this.onAutoDownload?.(selected);
+        return {
+          provider: fallback,
+          noticeMessage: `正在后台准备 ${selected.label}，先用系统 Web Speech 朗读，完成后自动切换。`,
+        };
+      }
+
       return {
         provider: fallback,
         noticeMessage: `${settings.routingMode} 未就绪，已自动降级到系统 Web Speech 朗读。`,
@@ -84,17 +115,22 @@ export class TtsRouter {
       }
     }
 
-    // Tier 2: Built-in on-device routing (mili-tts for Mandarin, Kokoro for en/mixed)
-    const preferredLocalId: TtsProviderId = chunk.lang === 'zh' ? 'mili-tts' : 'kokoro';
-    const preferredLocal = this.providers.get(preferredLocalId);
-    if (preferredLocal && (await preferredLocal.isReady())) {
-      return { provider: preferredLocal, noticeMessage: null };
-    }
+    // Tier 2: Built-in on-device routing:
+    // - Pure Chinese (`zh`): mili-tts (~7 MB WASM) -> Kokoro-82M-v1.1-zh
+    // - Mixed (`mixed`): Kokoro-82M-v1.1-zh -> mili-tts
+    // - Pure English (`en`): Kokoro-82M-v1.1-zh only (never route pure English to Mandarin-only mili-tts)
+    const candidateOrder: TtsProviderId[] =
+      chunk.lang === 'zh'
+        ? ['mili-tts', 'kokoro']
+        : chunk.lang === 'mixed'
+          ? ['kokoro', 'mili-tts']
+          : ['kokoro'];
 
-    const alternateLocalId: TtsProviderId = chunk.lang === 'zh' ? 'kokoro' : 'mili-tts';
-    const alternateLocal = this.providers.get(alternateLocalId);
-    if (alternateLocal && (await alternateLocal.isReady())) {
-      return { provider: alternateLocal, noticeMessage: null };
+    for (const candidateId of candidateOrder) {
+      const candidate = this.providers.get(candidateId);
+      if (candidate && (await candidate.isReady())) {
+        return { provider: candidate, noticeMessage: null };
+      }
     }
 
     // Tier 3: Zero-download Web Speech API fallback

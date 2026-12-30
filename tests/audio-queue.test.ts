@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS, MLX_QWEN3_SIDECAR_PRESET } from '../src/shared/storage';
 import type { SpeechChunk, WebReaderSettings } from '../src/shared/types';
 import { StreamingAudioQueue, type QueueProgressEvent } from '../src/tts/audio-queue';
-import { TtsRouter, type TtsProvider } from '../src/tts/provider';
+import { TtsRouter, type AudioPayload, type TtsProvider } from '../src/tts/provider';
 
 function makeChunks(count: number): SpeechChunk[] {
   return Array.from({ length: count }, (_, i) => ({
@@ -48,7 +48,7 @@ describe('StreamingAudioQueue', () => {
     const queue = new StreamingAudioQueue(
       new TtsRouter([audioProvider, webSpeechFallback]),
       (event) => events.push(event),
-      async (_buf, _signal, onStarted) => {
+      async (_payload, _signal, onStarted) => {
         const idx = playCall++;
         timeline.push(`play-start:${idx}`);
         onStarted();
@@ -81,5 +81,60 @@ describe('StreamingAudioQueue', () => {
     expect(statusesFor0).toEqual(['loading', 'playing']);
     const statusesFor1 = events.filter((e) => e.chunkIndex === 1).map((e) => e.status);
     expect(statusesFor1).toEqual(['playing']);
+  });
+
+  it('delivers raw Float32 PCM payloads and provider-specific voices for on-device engines', async () => {
+    const receivedPayloads: AudioPayload[] = [];
+    const receivedVoices: Array<string | undefined> = [];
+
+    const miliStub: TtsProvider = {
+      id: 'mili-tts',
+      label: 'mili-tts',
+      mode: 'audio',
+      isReady: async () => true,
+      synthesize: async (_chunk, opts) => {
+        receivedVoices.push(opts.voice);
+        return {
+          kind: 'pcm',
+          samples: new Float32Array([0.1, -0.1, 0.2, -0.2]),
+          sampleRate: 24000,
+        };
+      },
+    };
+
+    const webSpeechFallback: TtsProvider = {
+      id: 'web-speech',
+      label: 'Web Speech',
+      mode: 'direct',
+      isReady: async () => true,
+    };
+
+    const queue = new StreamingAudioQueue(
+      new TtsRouter([miliStub, webSpeechFallback]),
+      () => {},
+      async (payload, _signal, onStarted) => {
+        receivedPayloads.push(payload);
+        onStarted();
+      },
+    );
+
+    const settings: WebReaderSettings = {
+      ...DEFAULT_SETTINGS,
+      routingMode: 'mili-tts',
+      localModels: {
+        ...DEFAULT_SETTINGS.localModels,
+        miliVoice: 'linxi',
+      },
+    };
+
+    await queue.play(makeChunks(1), 0, settings, new Set());
+
+    expect(receivedVoices).toEqual(['linxi']);
+    expect(receivedPayloads).toHaveLength(1);
+    expect(receivedPayloads[0]?.kind).toBe('pcm');
+    if (receivedPayloads[0]?.kind === 'pcm') {
+      expect(receivedPayloads[0].sampleRate).toBe(24000);
+      expect(receivedPayloads[0].samples.length).toBe(4);
+    }
   });
 });

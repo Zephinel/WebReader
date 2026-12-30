@@ -22,10 +22,23 @@ interface SynthesizedItem {
 }
 
 export type AudioPlayerFn = (
-  buffer: ArrayBuffer,
+  payload: AudioPayload,
   signal: AbortSignal,
   onStarted: () => void,
 ) => Promise<void>;
+
+function voiceForProvider(providerId: TtsProviderId, settings: WebReaderSettings): string | undefined {
+  switch (providerId) {
+    case 'sidecar':
+      return settings.sidecar.voice;
+    case 'mili-tts':
+      return settings.localModels.miliVoice;
+    case 'kokoro':
+      return settings.localModels.kokoroVoice;
+    default:
+      return undefined;
+  }
+}
 
 /**
  * Streaming sentence playback controller running inside the MV3 Offscreen Document.
@@ -34,8 +47,10 @@ export type AudioPlayerFn = (
  * 1. Synthesize the current sentence exclusively first (zero contention on TTFA).
  * 2. The instant playback starts, run a serial background prefetcher (concurrency = 1,
  *    up to `prefetchAhead = 2` sentences ahead) so upcoming sentences generate while
- *    the current sentence plays without fighting over the GPU.
+ *    the current sentence plays without fighting over the GPU or WASM main thread.
  * 3. Emit `status: 'playing'` right when audio output actually starts.
+ * 4. Play both encoded audio (WAV/MP3 from Sidecar) and raw Float32 PCM (from on-device
+ *    mili-tts / Kokoro-82M-v1.1-zh) through Web Audio API.
  */
 export class StreamingAudioQueue {
   private router: TtsRouter;
@@ -155,7 +170,7 @@ export class StreamingAudioQueue {
         }
         const payload = await decision.provider.synthesize(target, {
           rate: this.rate,
-          voice: settings.sidecar.voice,
+          voice: voiceForProvider(decision.provider.id, settings),
           signal: controller.signal,
         });
         const item: SynthesizedItem = {
@@ -336,15 +351,15 @@ export class StreamingAudioQueue {
     };
 
     if (this.customPlayer) {
-      await this.customPlayer(item.payload.buffer, signal, notifyStarted);
+      await this.customPlayer(item.payload, signal, notifyStarted);
       return;
     }
 
-    await this.playEncodedAudio(item.payload.buffer, signal, notifyStarted);
+    await this.playPayload(item.payload, signal, notifyStarted);
   }
 
-  private async playEncodedAudio(
-    buffer: ArrayBuffer,
+  private async playPayload(
+    payload: AudioPayload,
     signal: AbortSignal,
     onStarted: () => void,
   ): Promise<void> {
@@ -353,7 +368,18 @@ export class StreamingAudioQueue {
       await ctx.resume();
     }
 
-    const decoded = await ctx.decodeAudioData(buffer.slice(0));
+    let decoded: AudioBuffer;
+    if (payload.kind === 'pcm') {
+      if (payload.samples.length === 0) {
+        onStarted();
+        return;
+      }
+      decoded = ctx.createBuffer(1, payload.samples.length, payload.sampleRate);
+      decoded.getChannelData(0).set(payload.samples);
+    } else {
+      decoded = await ctx.decodeAudioData(payload.buffer.slice(0));
+    }
+
     if (signal.aborted) return;
 
     await new Promise<void>((resolve, reject) => {

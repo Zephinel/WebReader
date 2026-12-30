@@ -1,0 +1,7 @@
+mili_web.js and mili_web_bg.wasm are prebuilt WebAssembly runtime assets from
+kevinzhow/mili-tts (https://github.com/kevinzhow/mili-tts), licensed under the
+Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0).
+
+Model weights (.gguf) are NOT bundled here; they are downloaded on demand from
+https://huggingface.co/kevinzhow/mili-tts and cached locally in the user's browser
+via OPFS / Cache API.

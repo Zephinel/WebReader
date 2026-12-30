@@ -242,6 +242,10 @@ export default defineBackground(() => {
   });
 
   chrome.runtime.onMessage.addListener((rawMessage: RuntimeMessage, sender, sendResponse) => {
+    if (rawMessage.type === 'STATE_UPDATED' || rawMessage.type === 'MODEL_STATUS_UPDATED') {
+      return false;
+    }
+
     // Must invoke chrome.sidePanel.open() synchronously before any `await` so Chrome preserves
     // the originating click's user-gesture token.
     if (rawMessage.type === 'OPEN_SIDEPANEL') {
@@ -399,6 +403,35 @@ export default defineBackground(() => {
 
         case 'TEST_SIDECAR': {
           return testSidecarConnection(rawMessage.config);
+        }
+
+        case 'GET_MODEL_STATUSES': {
+          const settings = await loadSettings();
+          await ensureOffscreenDocument();
+          return chrome.runtime.sendMessage({
+            type: 'OFFSCREEN_GET_MODEL_STATUSES',
+            settings,
+          } satisfies RuntimeMessage);
+        }
+
+        case 'DOWNLOAD_MODEL': {
+          const settings = await loadSettings();
+          await ensureOffscreenDocument();
+          return chrome.runtime.sendMessage({
+            type: 'OFFSCREEN_DOWNLOAD_MODEL',
+            modelId: rawMessage.modelId,
+            settings,
+          } satisfies RuntimeMessage);
+        }
+
+        case 'CLEAR_MODEL_CACHE': {
+          const settings = await loadSettings();
+          await ensureOffscreenDocument();
+          return chrome.runtime.sendMessage({
+            type: 'OFFSCREEN_CLEAR_MODEL_CACHE',
+            modelId: rawMessage.modelId,
+            settings,
+          } satisfies RuntimeMessage);
         }
 
         case 'OFFSCREEN_PROGRESS': {
