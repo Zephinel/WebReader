@@ -449,6 +449,29 @@ export function App() {
 
   const activeCloudTtsPreset = createMemo(() => resolveCloudTtsPreset(settings().cloudTts));
 
+  const activeCloudTtsVoices = createMemo(() => {
+    const preset = activeCloudTtsPreset();
+    const model = settings().cloudTts.model.trim().toLowerCase();
+    if (preset.id === 'dashscope-cn' || preset.id === 'dashscope-intl') {
+      if (model.startsWith('qwen-audio-4')) {
+        return preset.voices.filter((v) => v.id.endsWith('_v4'));
+      }
+      if (model.startsWith('qwen-audio-3.1')) {
+        return preset.voices.filter((v) => v.id.endsWith('_v3.1'));
+      }
+      return preset.voices.filter((v) => !v.id.includes('_v'));
+    }
+    if (preset.id === 'deepinfra') {
+      if (model.includes('qwen')) {
+        return preset.voices.filter((v) => !/^(zf_|zm_|af_|am_)/.test(v.id));
+      }
+      if (model.includes('kokoro')) {
+        return preset.voices.filter((v) => /^(zf_|zm_|af_|am_)/.test(v.id));
+      }
+    }
+    return preset.voices;
+  });
+
   const selectCloudTtsPreset = (presetId: CloudTtsPresetId) => {
     const preset = CLOUD_TTS_PRESETS.find((p) => p.id === presetId) ?? CLOUD_TTS_PRESETS[0]!;
     setCloudTtsTest(null);
@@ -1335,10 +1358,15 @@ export function App() {
                               nextVoice = 'zf_xiaoxiao';
                             }
                           } else if (preset.id === 'dashscope-cn' || preset.id === 'dashscope-intl') {
-                            const isAudioSeries = val.toLowerCase().startsWith('qwen-audio-');
-                            if (isAudioSeries && !nextVoice.includes('_v')) {
+                            const lower = val.toLowerCase();
+                            if (lower.startsWith('qwen-audio-4') && !nextVoice.endsWith('_v4')) {
+                              nextVoice = 'longanlingxin_v4';
+                            } else if (
+                              lower.startsWith('qwen-audio-3.1') &&
+                              !nextVoice.endsWith('_v3.1')
+                            ) {
                               nextVoice = 'longanlingxin_v3.1';
-                            } else if (!isAudioSeries && nextVoice.includes('_v')) {
+                            } else if (!lower.startsWith('qwen-audio-') && nextVoice.includes('_v')) {
                               nextVoice = 'Cherry';
                             }
                           }
@@ -1404,7 +1432,7 @@ export function App() {
                       <span class="text-[11px] text-zinc-400">音色</span>
                       <select
                         value={
-                          activeCloudTtsPreset().voices.some((v) => v.id === settings().cloudTts.voice)
+                          activeCloudTtsVoices().some((v) => v.id === settings().cloudTts.voice)
                             ? settings().cloudTts.voice
                             : CUSTOM_MODEL_SENTINEL
                         }
@@ -1419,7 +1447,7 @@ export function App() {
                         }}
                         class="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100"
                       >
-                        <For each={activeCloudTtsPreset().voices}>
+                        <For each={activeCloudTtsVoices()}>
                           {(v) => <option value={v.id}>{v.label}</option>}
                         </For>
                         <option value={CUSTOM_MODEL_SENTINEL}>自定义音色 ID…</option>
@@ -1427,14 +1455,14 @@ export function App() {
                     </label>
                     <Show
                       when={
-                        !activeCloudTtsPreset().voices.some(
+                        !activeCloudTtsVoices().some(
                           (v) => v.id === settings().cloudTts.voice,
                         )
                       }
                     >
                       <input
                         type="text"
-                        placeholder="输入百炼/平台音色 ID（如 longanlingxin_v3.1）"
+                        placeholder="输入百炼/平台音色 ID（如 longanlingxin_v4）"
                         value={settings().cloudTts.voice}
                         onInput={(e) =>
                           void patchSettings({

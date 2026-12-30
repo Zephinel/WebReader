@@ -207,7 +207,8 @@ export class CloudTtsProvider implements TtsProvider {
       ? {
           text: chunk.text,
           format: 'mp3',
-          sample_rate: 22050,
+          sample_rate: 24000,
+          rate: Math.min(2.0, Math.max(0.5, opts.rate || 1.0)),
         }
       : {
           text: chunk.text,

@@ -83,17 +83,19 @@ describe('CloudTtsProvider', () => {
       );
       const body = JSON.parse(String(init?.body));
       expect(body.model).toBe('qwen-audio-4-tts');
-      expect(body.input.voice).toBe('longanlingxin_v3.1');
+      expect(body.input.voice).toBe('longanlingxin_v4');
       expect(body.input.format).toBe('mp3');
+      expect(body.input.sample_rate).toBe(24000);
+      expect(body.input.rate).toBe(1.25);
       return new Response(audioBytes, { status: 200, headers: { 'Content-Type': 'audio/mpeg' } });
     }) as unknown as typeof fetch;
 
     const audioSeriesProvider = new CloudTtsProvider(
-      () => ({ ...cfg, model: 'qwen-audio-4-tts', voice: 'longanlingxin_v3.1' }),
+      () => ({ ...cfg, model: 'qwen-audio-4-tts', voice: 'longanlingxin_v4' }),
       audioSeriesFetch,
     );
     const audioSeriesRes = await audioSeriesProvider.synthesize(zhChunk, {
-      rate: 1.0,
+      rate: 1.25,
       signal: new AbortController().signal,
     });
     expect(audioSeriesRes.kind).toBe('encoded');
