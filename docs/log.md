@@ -65,3 +65,16 @@ Recorded owner decisions D-7 (default `Kokoro-82M-bf16` Sidecar preset + streaml
 4. Delegated `chrome-ai` calls to the Offscreen `Window` context so Chrome's `LanguageModel` / `ai.languageModel` API works reliably across Chrome versions, restricted `rewrite` actions to `isCode`/`isTable` blocks so prose stays verbatim, and added an 85% prose over-skip guardrail.
 5. checks loosened or changed, for line 5 of the acceptance sheet (what waits for the owner, and what the agent records; no base profile was compared with): none
 6. Confirm Phase 3 `AI 精筛` works cleanly in Chrome and whether to merge `feat/phase3-llm-refinement` into `main` or add post-MVP polish such as extension icons, keyboard shortcuts, or selection reading (default: verify in Chrome, then merge into `main`).
+
+## 2026-12-30 — Phase 3 polish, D-9 interaction redesign, long-page perf & gardening audit
+
+Recorded owner decision D-9 (in-page floating entry button morphing into Floating Mini Player + toolbar icon directly opening Side Panel, partly superseding D-5), added verified LLM provider presets (`OpenCode Go`, `OpenCode Console/Zen`, DeepSeek, OpenAI, Gemini, Qwen, Zhipu, Kimi, OpenRouter, SiliconFlow) and one-click model deletion, overhauled Layer 2 LLM refinement (`verdicts` + `rewrites` schema, 16K/100-block holistic batching with 3-way concurrency, document-level 100%-skip guard), fixed multi-section encyclopedia truncation & `div[data-tag="paragraph"]` live DOM anchoring for auto-scroll, and eliminated long-page UI/IPC bottlenecks. Ran a read-only gardening audit (`docaxioms/GARDEN.md` Steps 1–5) across all 5 K3 descriptions and `CURRENT.md`, fixed all 8 findings, and verified `npm run test` (7 test files / 25 tests passed), `npm run typecheck`, `npm run build`, `npx --no-install docaxioms impact`, and `npm run check` (all exited 0).
+
+Garden: 5 K3 descriptions and the stage card; 8 findings; by the agent, in a read-only session
+
+1. Audited `AGENTS.md`, `docs/README.md`, `docs/governance.md`, `docs/architecture.md`, `docs/product.md`, and `CURRENT.md` in a separate read-only `research` subagent session (0 Decision-vs-Code contradictions, 8 findings: 3 False, 3 Stale, 1 Unmarked history, 1 Duplicated), and applied all fixes across `CURRENT.md`, `docs/architecture.md`, and `docs/product.md`.
+2. Spot-check `CURRENT.md`, `docs/architecture.md`, `docs/product.md`, and `docs/log.md`.
+3. Live Chrome tryout against local Ollama/LM Studio, `.github/workflows/docaxioms.yml`, and `origin/main` base comparisons were not run (no remote configured yet); remote HTTPS TTS endpoints do not yet call `ensureRemoteOriginPermission()` (remote LLM endpoints do).
+4. Kept `docs/decisions.md` untouched during gardening per `docaxioms/GARDEN.md` (zero contradictions found between D-1..D-9 and current code).
+5. checks loosened or changed, for line 5 of the acceptance sheet (what waits for the owner, and what the agent records; no base profile was compared with): none
+6. Confirm merging `feat/phase3-llm-refinement` into `main` (default: merge into `main` now) and whether to proceed to post-MVP polish next.
