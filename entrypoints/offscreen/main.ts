@@ -1,4 +1,5 @@
 import { refineDocumentBlocks, testLlmConnection } from '../../src/extractor/llm-refiner';
+import { resolveCloudTtsPreset } from '../../src/shared/catalog';
 import { DEFAULT_SETTINGS } from '../../src/shared/storage';
 import type {
   LocalModelId,
@@ -8,6 +9,7 @@ import type {
   WebReaderSettings,
 } from '../../src/shared/types';
 import { StreamingAudioQueue } from '../../src/tts/audio-queue';
+import { CloudTtsProvider } from '../../src/tts/cloud-tts-provider';
 import { OpenAiSidecarProvider } from '../../src/tts/openai-sidecar-provider';
 import { TtsRouter, type TtsProvider } from '../../src/tts/provider';
 import { WebSpeechProvider } from '../../src/tts/web-speech-provider';
@@ -45,6 +47,7 @@ const workerClient = new WorkerLocalTtsClient(
 );
 
 const sidecarProvider = new OpenAiSidecarProvider(() => currentSettings.sidecar);
+const cloudTtsProvider = new CloudTtsProvider(() => currentSettings.cloudTts);
 const miliProvider = new WorkerLocalTtsProvider('mili-tts', 'mili-tts 端侧中文', workerClient);
 const kokoroProvider = new WorkerLocalTtsProvider(
   'kokoro',
@@ -73,13 +76,17 @@ function describeBackend(engine: TtsProviderId): string | null {
       if (m.includes('qwen3')) return 'Qwen3-TTS';
       return '本机';
     }
+    case 'cloud-tts': {
+      const preset = resolveCloudTtsPreset(currentSettings.cloudTts);
+      return preset.shortLabel;
+    }
     case 'web-speech':
       return null;
   }
 }
 
 const router = new TtsRouter(
-  [sidecarProvider, miliProvider, kokoroProvider, webSpeechProvider],
+  [sidecarProvider, cloudTtsProvider, miliProvider, kokoroProvider, webSpeechProvider],
   {
     onAutoDownload: (provider: TtsProvider) => {
       if (provider.id === 'mili-tts' || provider.id === 'kokoro') {
@@ -117,6 +124,7 @@ chrome.runtime.onMessage.addListener((message: RuntimeMessage, _sender, sendResp
       // Apple Silicon unified memory / GPU isn't shared between two heavy TTS runtimes.
       if (
         message.settings.routingMode === 'sidecar' ||
+        message.settings.routingMode === 'cloud-tts' ||
         message.settings.routingMode === 'mili-tts' ||
         message.settings.routingMode === 'web-speech'
       ) {

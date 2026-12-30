@@ -1,6 +1,6 @@
 # WebReader Architecture
 
-Kind: Norm (decided architecture, D-3, D-4, D-6, D-7, D-8, D-9) and Description of implemented Phase 0–3 modules.
+Kind: Norm (decided architecture, D-3, D-4, D-6, D-7, D-8, D-9, D-10) and Description of implemented Phase 0–4 modules.
 
 ## Content extraction pipeline
 
@@ -25,7 +25,7 @@ WebReader defines a unified `TtsProvider` contract so speech engines can be rout
 - **Core interface (`src/tts/provider.ts`, implemented):** `TtsProvider` supports audio synthesis returning encoded audio or raw Float32 PCM (`mode: 'audio'`), native direct playback (`mode: 'direct'`), and optional on-device weight lifecycle hooks (`getModelStatus`, `downloadModel`, `clearModelCache`). `TtsRouter` resolves each chunk across Tiers 1–3 and triggers background model download with immediate Web Speech fallback when an uncached on-device engine is explicitly selected.
 - **Streaming audio queue (`src/tts/audio-queue.ts`, implemented):** Synthesizes sentence 0 exclusively first for minimal time-to-first-audio (TTFA), emits `playing` as soon as Web Audio playback starts, plays both encoded audio (`decodeAudioData`) and direct `Float32Array` PCM (`AudioContext.createBuffer`), and runs a serial background prefetcher (`concurrency = 1`, `prefetchAhead = 2`) during playback to prevent local GPU/WASM contention.
 - **Model cache manager (`src/tts/model-cache.ts`, implemented):** Persists on-device weights in OPFS (`webreader-models/`) with Cache API fallback, streams downloads with progress updates, and inspects/clears both OPFS and Transformers.js / Kokoro Cache API stores (`transformers-cache`, `kokoro-voices`).
-- **Three-tier engine stack (D-4):**
+- **Three-tier local stack + opt-in Cloud TTS (D-4, D-10):**
   1. **Tier 1 — Local Sidecar / Remote OpenAI-compatible `/v1/audio/speech` (`src/tts/openai-sidecar-provider.ts`, implemented):**
      - Primary high-fidelity path for users running local open-weight models (`mlx-audio` on Apple Silicon using the presets in `src/shared/storage.ts`, `OmniVoice`, or `VoxCPM2`) or a remote OpenAI-compatible TTS endpoint.
      - Health-checked (1.5 s timeout, cached 60 s, invalidated on playback start) and attaches matching `lang_code` / voice for Kokoro Sidecar models. In `auto` mode, an unreachable Sidecar silently falls through to Tier 2 then Tier 3; in explicit `sidecar` mode, it falls back directly to Tier 3 (`web-speech`) with a notice.
@@ -33,7 +33,10 @@ WebReader defines a unified `TtsProvider` contract so speech engines can be rout
      - **`mili-tts` (`src/tts/mili-tts-provider.ts`, WASM + GGUF):** Bundles Apache-2.0 `mili_web` WASM runtime under `public/mili/` for MV3 CSP compliance; downloads `mili-yomi-zh-q4_1.gguf` (~1.9 MB) + `mili-tts-zh-{suqing,linxi,luchuan}-q8_0.gguf` (~4.8 MB) on demand into OPFS/Cache API. Preferred automatically for Mandarin Chinese (`lang === 'zh'`).
      - **`Kokoro-82M-v1.1-zh` (`src/tts/kokoro-browser-provider.ts`, `@uzen/kokoro-js` + ONNX Runtime Web):** Bundles local `onnxruntime-web` `.asyncify` WASM assets into extension output (`/ort/`) for MV3 CSP compliance; downloads `onnx-community/Kokoro-82M-v1.1-zh-ONNX` (WebGPU `fp32` ~324 MB to avoid WebGPU `fp16` iSTFT `NaN` silence, with automatic WASM `q8` ~121 MB fallback and PCM NaN/silence validation) and voice embeddings into Cache API. Preferred automatically for English and mixed Chinese–English (`lang === 'en' | 'mixed'`).
   3. **Tier 3 — Web Speech API fallback (`src/tts/web-speech-provider.ts`, implemented):**
-     - Zero-download browser fallback used while on-device weights are downloading, if a local Sidecar is unreachable, or when no on-device model is cached yet.
+     - Zero-download browser fallback used while on-device weights are downloading, if a local Sidecar or explicit Cloud TTS endpoint is unavailable, or when no on-device model is cached yet.
+  4. **Opt-in Cloud TTS (`src/tts/cloud-tts-provider.ts`, D-10):**
+     - Activated **only** when `routingMode === 'cloud-tts'` (never probed or called in `auto` mode so page text stays on-device and incurs zero cloud fees by default).
+     - Adapts three HTTPS REST wire protocols behind one `TtsProvider` (`id: 'cloud-tts'`): OpenAI-compatible `/audio/speech` (SiliconFlow with automatic `${model}:${voice}` prefixing, DeepInfra, StepFun, Custom), Alibaba DashScope `multimodal-generation/generation` (`qwen-audio-4-tts` / `qwen3-tts-flash`, decoding inline base64 or fetching `output.audio.url`), and Fish Audio `/v1/tts` (`s3-pro` / `s2-pro` with `model` header). Requests per-origin optional HTTPS permissions in the Side Panel click gesture (including `https://*.aliyuncs.com/*` for DashScope OSS audio URLs).
 
 ## Extension runtime topology (MV3)
 

@@ -1,6 +1,6 @@
 export type ChunkLang = 'zh' | 'en' | 'mixed';
 
-export type TtsProviderId = 'sidecar' | 'mili-tts' | 'kokoro' | 'web-speech';
+export type TtsProviderId = 'sidecar' | 'cloud-tts' | 'mili-tts' | 'kokoro' | 'web-speech';
 
 export type LocalModelId = 'mili-tts' | 'kokoro';
 
@@ -86,6 +86,26 @@ export interface VoiceOption {
   provider: TtsProviderId;
 }
 
+export type CloudTtsPresetId =
+  | 'dashscope-cn'
+  | 'dashscope-intl'
+  | 'siliconflow'
+  | 'deepinfra'
+  | 'fish-audio'
+  | 'stepfun'
+  | 'custom';
+
+export type CloudTtsProtocol = 'openai-speech' | 'dashscope-multimodal' | 'fish-tts';
+
+export interface CloudTtsConfig {
+  presetId: CloudTtsPresetId;
+  protocol: CloudTtsProtocol;
+  baseUrl: string;
+  model: string;
+  voice: string;
+  apiKey: string;
+}
+
 export interface SidecarConfig {
   enabled: boolean;
   baseUrl: string;
@@ -133,6 +153,7 @@ export interface WebReaderSettings {
   codeBlockPolicy: CodeBlockPolicy;
   autoScroll: boolean;
   sidecar: SidecarConfig;
+  cloudTts: CloudTtsConfig;
   localModels: LocalModelsConfig;
   llm: LlmConfig;
 }
@@ -172,6 +193,7 @@ export type RuntimeMessage =
   | { type: 'GET_STATE'; tabId?: number }
   | { type: 'OPEN_SIDEPANEL' }
   | { type: 'TEST_SIDECAR'; config: SidecarConfig }
+  | { type: 'TEST_CLOUD_TTS'; config: CloudTtsConfig }
   | { type: 'REFINE_CONTENT' }
   | { type: 'APPLY_REFINEMENT'; refinements: Record<string, BlockRefinement>; skippedCount: number; rewrittenCount: number }
   | { type: 'CLEAR_REFINEMENT' }

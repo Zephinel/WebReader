@@ -199,4 +199,42 @@ describe('TtsRouter and OpenAiSidecarProvider', () => {
     expect(checked.valid).toBe(true);
     expect(Array.from(checked.samples)).toEqual([0.25, -0.5, 1, -1]);
   });
+
+  it('excludes cloud-tts from auto routing and uses it only when explicitly selected (D-10)', async () => {
+    const cloudReady = makeStubProvider('cloud-tts', true);
+    const router = new TtsRouter([
+      makeStubProvider('sidecar', false),
+      cloudReady,
+      makeStubProvider('mili-tts', false),
+      makeStubProvider('kokoro', false),
+      makeStubProvider('web-speech', true),
+    ]);
+
+    // In `auto` mode, even when cloud-tts is ready and all local tiers are offline, never leak text to cloud-tts.
+    const autoDecision = await router.resolve(zhChunk, {
+      ...DEFAULT_SETTINGS,
+      routingMode: 'auto',
+    });
+    expect(autoDecision.provider.id).toBe('web-speech');
+
+    // When user explicitly selects `cloud-tts`, route directly to cloud-tts.
+    const explicitDecision = await router.resolve(zhChunk, {
+      ...DEFAULT_SETTINGS,
+      routingMode: 'cloud-tts',
+    });
+    expect(explicitDecision.provider.id).toBe('cloud-tts');
+    expect(explicitDecision.noticeMessage).toBeNull();
+
+    // When explicit `cloud-tts` lacks credentials, fall back cleanly with a notice.
+    const unconfiguredRouter = new TtsRouter([
+      makeStubProvider('cloud-tts', false),
+      makeStubProvider('web-speech', true),
+    ]);
+    const fallbackDecision = await unconfiguredRouter.resolve(zhChunk, {
+      ...DEFAULT_SETTINGS,
+      routingMode: 'cloud-tts',
+    });
+    expect(fallbackDecision.provider.id).toBe('web-speech');
+    expect(fallbackDecision.noticeMessage).toContain('云端 TTS');
+  });
 });

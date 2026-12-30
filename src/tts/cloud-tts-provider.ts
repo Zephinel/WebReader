@@ -1,0 +1,384 @@
+import { resolveCloudTtsPreset } from '../shared/catalog';
+import type { CloudTtsConfig, SpeechChunk } from '../shared/types';
+import type { AudioPayload, SynthesizeOptions, TtsProvider } from './provider';
+
+export interface CloudTtsHealthResult {
+  ok: boolean;
+  message: string;
+  latencyMs: number;
+  audio?: {
+    buffer: ArrayBuffer;
+    mimeType: string;
+  };
+}
+
+function normalizeUrl(raw: string): string {
+  return raw.trim().replace(/\/+$/, '');
+}
+
+function resolveOpenAiSpeechUrl(rawBaseUrl: string): string {
+  const normalized = normalizeUrl(rawBaseUrl);
+  if (/\/(audio\/speech|tts)$/i.test(normalized)) {
+    return normalized;
+  }
+  return `${normalized}/audio/speech`;
+}
+
+function decodeBase64ToArrayBuffer(base64: string): ArrayBuffer {
+  const clean = base64.replace(/\s+/g, '');
+  const binary = atob(clean);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes.buffer;
+}
+
+function detectAudioMimeFromBytes(buffer: ArrayBuffer, fallback = 'audio/mpeg'): string {
+  const view = new Uint8Array(buffer.slice(0, 12));
+  // RIFF....WAVE
+  if (view.length >= 4 && view[0] === 0x52 && view[1] === 0x49 && view[2] === 0x46 && view[3] === 0x46) {
+    return 'audio/wav';
+  }
+  // OggS
+  if (view.length >= 4 && view[0] === 0x4f && view[1] === 0x67 && view[2] === 0x67 && view[3] === 0x53) {
+    return 'audio/ogg';
+  }
+  // fLaC
+  if (view.length >= 4 && view[0] === 0x66 && view[1] === 0x4c && view[2] === 0x61 && view[3] === 0x43) {
+    return 'audio/flac';
+  }
+  return fallback;
+}
+
+function formatOpenAiVoice(config: CloudTtsConfig): string {
+  const voice = config.voice.trim();
+  const model = config.model.trim();
+  // SiliconFlow built-in voices require `${model}:${voice}` format (e.g. `FunAudioLLM/CosyVoice2-0.5B:anna`),
+  // whereas user-uploaded voices already include `:` (e.g. `speech:...`).
+  if (config.presetId === 'siliconflow' && voice && model && !voice.includes(':')) {
+    return `${model}:${voice}`;
+  }
+  return voice;
+}
+
+function mapDashScopeLanguage(lang: SpeechChunk['lang']): string {
+  if (lang === 'zh') return 'Chinese';
+  if (lang === 'en') return 'English';
+  return 'Auto';
+}
+
+/**
+ * Opt-in Cloud TTS provider supporting three HTTPS wire protocols behind one `TtsProvider` (D-10):
+ * - `openai-speech`: SiliconFlow, DeepInfra, StepFun, and custom `/v1/audio/speech` gateways
+ * - `dashscope-multimodal`: Alibaba Cloud Model Studio (`qwen-audio-4-tts`, `qwen3-tts-flash`)
+ * - `fish-tts`: Fish Audio (`s3-pro`, `s2-pro` via `POST /v1/tts` with `model` header)
+ *
+ * Excluded from `auto` routing so page text never leaves the device unless explicitly selected.
+ */
+export class CloudTtsProvider implements TtsProvider {
+  readonly id = 'cloud-tts' as const;
+  readonly label = '云端 TTS';
+  readonly mode = 'audio' as const;
+
+  private getConfig: () => CloudTtsConfig;
+  private fetchImpl: typeof fetch;
+
+  constructor(
+    getConfig: () => CloudTtsConfig,
+    fetchImpl: typeof fetch = (...args) => globalThis.fetch(...args),
+  ) {
+    this.getConfig = getConfig;
+    this.fetchImpl = fetchImpl;
+  }
+
+  async isReady(): Promise<boolean> {
+    const cfg = this.getConfig();
+    if (!cfg.baseUrl.trim() || !cfg.model.trim()) return false;
+    if (!cfg.apiKey.trim() && cfg.presetId !== 'custom') return false;
+    return true;
+  }
+
+  async synthesize(chunk: SpeechChunk, opts: SynthesizeOptions): Promise<AudioPayload> {
+    const cfg = this.getConfig();
+    if (!cfg.baseUrl.trim()) {
+      throw new Error('请先填写云端 TTS 接口地址');
+    }
+    if (!cfg.model.trim()) {
+      throw new Error('请先选择或填写云端 TTS 模型');
+    }
+    if (!cfg.apiKey.trim() && cfg.presetId !== 'custom') {
+      throw new Error('请先填写云端 TTS API Key');
+    }
+
+    switch (cfg.protocol) {
+      case 'dashscope-multimodal':
+        return this.synthesizeDashScope(cfg, chunk, opts);
+      case 'fish-tts':
+        return this.synthesizeFishAudio(cfg, chunk, opts);
+      case 'openai-speech':
+      default:
+        return this.synthesizeOpenAiSpeech(cfg, chunk, opts);
+    }
+  }
+
+  private async synthesizeOpenAiSpeech(
+    cfg: CloudTtsConfig,
+    chunk: SpeechChunk,
+    opts: SynthesizeOptions,
+  ): Promise<AudioPayload> {
+    const url = resolveOpenAiSpeechUrl(cfg.baseUrl);
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    if (cfg.apiKey.trim()) {
+      headers.Authorization = `Bearer ${cfg.apiKey.trim()}`;
+    }
+
+    const voice = formatOpenAiVoice(cfg);
+    const speed = Math.min(4.0, Math.max(0.25, opts.rate || 1.0));
+    const payload: Record<string, unknown> = {
+      model: cfg.model.trim(),
+      input: chunk.text,
+      response_format: 'mp3',
+      speed,
+    };
+    if (voice) {
+      payload.voice = voice;
+    }
+
+    const res = await this.fetchImpl(url, {
+      method: 'POST',
+      headers,
+      signal: opts.signal,
+      body: JSON.stringify(payload),
+    });
+
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      throw new Error(
+        `云端 TTS 请求失败 (HTTP ${res.status}${errText ? `: ${errText.slice(0, 100)}` : ''})`,
+      );
+    }
+
+    const buffer = await res.arrayBuffer();
+    if (buffer.byteLength === 0) {
+      throw new Error('云端 TTS 返回了空音频数据');
+    }
+    const headerMime = res.headers.get('content-type')?.split(';')[0]?.trim();
+    const mimeType =
+      headerMime && headerMime.startsWith('audio/')
+        ? headerMime
+        : detectAudioMimeFromBytes(buffer);
+    return { kind: 'encoded', buffer, mimeType };
+  }
+
+  private async synthesizeDashScope(
+    cfg: CloudTtsConfig,
+    chunk: SpeechChunk,
+    opts: SynthesizeOptions,
+  ): Promise<AudioPayload> {
+    const url = normalizeUrl(cfg.baseUrl);
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${cfg.apiKey.trim()}`,
+    };
+
+    const input: Record<string, unknown> = {
+      text: chunk.text,
+    };
+    if (cfg.voice.trim()) {
+      input.voice = cfg.voice.trim();
+    }
+
+    const body = {
+      model: cfg.model.trim(),
+      input,
+      parameters: {
+        language_type: mapDashScopeLanguage(chunk.lang),
+      },
+    };
+
+    const res = await this.fetchImpl(url, {
+      method: 'POST',
+      headers,
+      signal: opts.signal,
+      body: JSON.stringify(body),
+    });
+
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      throw new Error(
+        `阿里云百炼 TTS 请求失败 (HTTP ${res.status}${errText ? `: ${errText.slice(0, 100)}` : ''})`,
+      );
+    }
+
+    const contentType = res.headers.get('content-type') ?? '';
+    if (contentType.startsWith('audio/')) {
+      const buffer = await res.arrayBuffer();
+      return { kind: 'encoded', buffer, mimeType: contentType.split(';')[0] || 'audio/wav' };
+    }
+
+    const data = (await res.json()) as {
+      code?: string;
+      message?: string;
+      output?: {
+        audio?: {
+          url?: string;
+          data?: string;
+        };
+      };
+    };
+
+    const inlineBase64 = data.output?.audio?.data;
+    if (typeof inlineBase64 === 'string' && inlineBase64.trim().length > 0) {
+      const buffer = decodeBase64ToArrayBuffer(inlineBase64);
+      return {
+        kind: 'encoded',
+        buffer,
+        mimeType: detectAudioMimeFromBytes(buffer, 'audio/wav'),
+      };
+    }
+
+    const audioUrl = data.output?.audio?.url;
+    if (typeof audioUrl === 'string' && audioUrl.trim().length > 0) {
+      const audioRes = await this.fetchImpl(audioUrl, {
+        method: 'GET',
+        signal: opts.signal,
+      });
+      if (!audioRes.ok) {
+        throw new Error(`下载百炼合成音频失败 (HTTP ${audioRes.status})`);
+      }
+      const buffer = await audioRes.arrayBuffer();
+      if (buffer.byteLength === 0) {
+        throw new Error('百炼返回的音频文件为空');
+      }
+      const audioHeaderMime = audioRes.headers.get('content-type')?.split(';')[0]?.trim();
+      const mimeType =
+        audioHeaderMime && audioHeaderMime.startsWith('audio/')
+          ? audioHeaderMime
+          : detectAudioMimeFromBytes(buffer, 'audio/wav');
+      return { kind: 'encoded', buffer, mimeType };
+    }
+
+    throw new Error(
+      `阿里云百炼未返回音频数据${data.message ? `：${data.message}` : data.code ? ` (${data.code})` : ''}`,
+    );
+  }
+
+  private async synthesizeFishAudio(
+    cfg: CloudTtsConfig,
+    chunk: SpeechChunk,
+    opts: SynthesizeOptions,
+  ): Promise<AudioPayload> {
+    const url = normalizeUrl(cfg.baseUrl);
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${cfg.apiKey.trim()}`,
+      model: cfg.model.trim() || 's3-pro',
+    };
+
+    const body: Record<string, unknown> = {
+      text: chunk.text,
+      format: 'mp3',
+    };
+    if (cfg.voice.trim()) {
+      body.reference_id = cfg.voice.trim();
+    }
+
+    const res = await this.fetchImpl(url, {
+      method: 'POST',
+      headers,
+      signal: opts.signal,
+      body: JSON.stringify(body),
+    });
+
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      throw new Error(
+        `Fish Audio 请求失败 (HTTP ${res.status}${errText ? `: ${errText.slice(0, 100)}` : ''})`,
+      );
+    }
+
+    const buffer = await res.arrayBuffer();
+    if (buffer.byteLength === 0) {
+      throw new Error('Fish Audio 返回了空音频数据');
+    }
+    return {
+      kind: 'encoded',
+      buffer,
+      mimeType: detectAudioMimeFromBytes(buffer, 'audio/mpeg'),
+    };
+  }
+}
+
+/**
+ * Runs a real short sample synthesis against the configured Cloud TTS endpoint so the user
+ * can verify credentials, model, voice, and hear a live preview in Settings (D-10).
+ */
+export async function testCloudTtsConnection(
+  config: CloudTtsConfig,
+  fetchImpl: typeof fetch = (...args) => globalThis.fetch(...args),
+): Promise<CloudTtsHealthResult> {
+  const startedAt = Date.now();
+  const preset = resolveCloudTtsPreset(config);
+  const effectiveConfig: CloudTtsConfig = {
+    ...config,
+    protocol: config.protocol || preset.protocol,
+    baseUrl: config.baseUrl.trim() || preset.baseUrl,
+  };
+
+  if (!effectiveConfig.baseUrl) {
+    return { ok: false, message: '请先填写接口 URL', latencyMs: 0 };
+  }
+  if (!effectiveConfig.model.trim()) {
+    return { ok: false, message: '请先选择或填写模型名称', latencyMs: 0 };
+  }
+  if (!effectiveConfig.apiKey.trim() && effectiveConfig.presetId !== 'custom') {
+    return { ok: false, message: '请先填写 API Key', latencyMs: 0 };
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 18_000);
+
+  try {
+    const provider = new CloudTtsProvider(() => effectiveConfig, fetchImpl);
+    const sampleChunk: SpeechChunk = {
+      index: 0,
+      blockId: 'sample',
+      sentenceIndex: 0,
+      text: '你好，WebReader 云端语音已就绪。',
+      lang: 'mixed',
+    };
+    const payload = await provider.synthesize(sampleChunk, {
+      rate: 1.0,
+      signal: controller.signal,
+    });
+    const latencyMs = Date.now() - startedAt;
+    if (payload.kind !== 'encoded') {
+      return { ok: true, message: `连接成功（${latencyMs} ms）`, latencyMs };
+    }
+    const kb = (payload.buffer.byteLength / 1024).toFixed(1);
+    return {
+      ok: true,
+      message: `合成成功（${kb} KB · ${latencyMs} ms）`,
+      latencyMs,
+      audio: { buffer: payload.buffer, mimeType: payload.mimeType },
+    };
+  } catch (err) {
+    const latencyMs = Date.now() - startedAt;
+    const reason =
+      err instanceof Error
+        ? err.name === 'AbortError'
+          ? '请求超时 (>18s)'
+          : err.message
+        : String(err);
+    return {
+      ok: false,
+      message: reason,
+      latencyMs,
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}

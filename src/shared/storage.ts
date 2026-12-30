@@ -1,4 +1,10 @@
-import type { LlmConfig, LocalModelsConfig, SidecarConfig, WebReaderSettings } from './types';
+import type {
+  CloudTtsConfig,
+  LlmConfig,
+  LocalModelsConfig,
+  SidecarConfig,
+  WebReaderSettings,
+} from './types';
 
 export const STORAGE_KEY = 'webreader_settings_v1';
 
@@ -32,6 +38,15 @@ export const DEFAULT_LOCAL_MODELS: LocalModelsConfig = {
   kokoroDevice: 'auto',
 };
 
+export const DEFAULT_CLOUD_TTS_CONFIG: CloudTtsConfig = {
+  presetId: 'dashscope-cn',
+  protocol: 'dashscope-multimodal',
+  baseUrl: 'https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation',
+  model: 'qwen-audio-4-tts',
+  voice: 'Cherry',
+  apiKey: '',
+};
+
 export const OLLAMA_LLM_PRESET: Pick<LlmConfig, 'provider' | 'baseUrl' | 'model' | 'apiKey'> = {
   provider: 'ollama',
   baseUrl: 'http://127.0.0.1:11434/v1',
@@ -61,6 +76,7 @@ export const DEFAULT_SETTINGS: WebReaderSettings = {
   codeBlockPolicy: 'placeholder',
   autoScroll: true,
   sidecar: { ...MLX_KOKORO_SIDECAR_PRESET },
+  cloudTts: { ...DEFAULT_CLOUD_TTS_CONFIG },
   localModels: { ...DEFAULT_LOCAL_MODELS },
   llm: { ...DEFAULT_LLM_CONFIG },
 };
@@ -69,6 +85,7 @@ export function createRecommendedSettings(): WebReaderSettings {
   return {
     ...DEFAULT_SETTINGS,
     sidecar: { ...MLX_KOKORO_SIDECAR_PRESET },
+    cloudTts: { ...DEFAULT_CLOUD_TTS_CONFIG },
     localModels: { ...DEFAULT_LOCAL_MODELS },
     llm: { ...DEFAULT_LLM_CONFIG },
   };
@@ -84,6 +101,9 @@ export function mergeSettings(
     sidecar: patch.sidecar
       ? { ...current.sidecar, ...patch.sidecar }
       : { ...current.sidecar },
+    cloudTts: patch.cloudTts
+      ? { ...current.cloudTts, ...patch.cloudTts }
+      : { ...current.cloudTts },
     localModels: patch.localModels
       ? { ...current.localModels, ...patch.localModels }
       : { ...current.localModels },

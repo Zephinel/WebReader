@@ -6,10 +6,12 @@ import {
   type LlmHealthResult,
 } from '../../src/extractor/llm-refiner';
 import {
+  CLOUD_TTS_PRESETS,
   formatBytes,
   KOKORO_VOICES,
   LLM_PROVIDER_PRESETS,
   MILI_VOICES,
+  resolveCloudTtsPreset,
   resolveLlmPreset,
   SIDECAR_KOKORO_VOICES,
   SIDECAR_QWEN3_VOICES,
@@ -26,6 +28,7 @@ import {
   MLX_QWEN3_SIDECAR_PRESET,
 } from '../../src/shared/storage';
 import type {
+  CloudTtsPresetId,
   CodeBlockPolicy,
   KokoroDevicePreference,
   LlmPresetId,
@@ -37,6 +40,10 @@ import type {
   TtsRoutingMode,
   WebReaderSettings,
 } from '../../src/shared/types';
+import {
+  testCloudTtsConnection,
+  type CloudTtsHealthResult,
+} from '../../src/tts/cloud-tts-provider';
 import type { SidecarHealthResult } from '../../src/tts/openai-sidecar-provider';
 import { NoticeBanner } from '../../src/ui/NoticeBanner';
 
@@ -144,23 +151,49 @@ function mergeSnapshotPreservingDoc(
   };
 }
 
-async function ensureRemoteOriginPermission(baseUrl: string): Promise<boolean> {
+async function ensureRemoteOriginPermission(
+  baseUrl: string,
+  extraOrigins?: ReadonlyArray<string>,
+): Promise<boolean> {
   if (typeof chrome === 'undefined' || !chrome.permissions?.request) return true;
   try {
-    const parsed = new URL(baseUrl.trim());
-    if (
-      parsed.protocol !== 'https:' ||
-      parsed.hostname === 'localhost' ||
-      parsed.hostname === '127.0.0.1'
-    ) {
-      return true;
+    const origins = new Set<string>();
+    if (extraOrigins && extraOrigins.length > 0) {
+      for (const o of extraOrigins) origins.add(o);
+    } else {
+      const parsed = new URL(baseUrl.trim());
+      if (
+        parsed.protocol !== 'https:' ||
+        parsed.hostname === 'localhost' ||
+        parsed.hostname === '127.0.0.1'
+      ) {
+        return true;
+      }
+      origins.add(`${parsed.origin}/*`);
     }
-    const originPattern = `${parsed.origin}/*`;
-    const already = await chrome.permissions.contains({ origins: [originPattern] });
+    const list = Array.from(origins);
+    const already = await chrome.permissions.contains({ origins: list });
     if (already) return true;
-    return await chrome.permissions.request({ origins: [originPattern] });
+    return await chrome.permissions.request({ origins: list });
   } catch {
     return true;
+  }
+}
+
+async function playPreviewAudio(buffer: ArrayBuffer): Promise<void> {
+  if (typeof AudioContext === 'undefined') return;
+  const ctx = new AudioContext();
+  try {
+    const decoded = await ctx.decodeAudioData(buffer.slice(0));
+    const source = ctx.createBufferSource();
+    source.buffer = decoded;
+    source.connect(ctx.destination);
+    await new Promise<void>((resolve) => {
+      source.onended = () => resolve();
+      source.start();
+    });
+  } finally {
+    await ctx.close().catch(() => {});
   }
 }
 
@@ -175,6 +208,8 @@ export function App() {
   const [modelStatuses, setModelStatuses] = createSignal<LocalModelStatusMap>(INITIAL_MODEL_STATUSES);
   const [sidecarTest, setSidecarTest] = createSignal<SidecarHealthResult | null>(null);
   const [testingSidecar, setTestingSidecar] = createSignal(false);
+  const [cloudTtsTest, setCloudTtsTest] = createSignal<CloudTtsHealthResult | null>(null);
+  const [testingCloudTts, setTestingCloudTts] = createSignal(false);
   const [llmTest, setLlmTest] = createSignal<LlmHealthResult | null>(null);
   const [testingLlm, setTestingLlm] = createSignal(false);
   const [discoveredLlmModels, setDiscoveredLlmModels] = createSignal<string[]>([]);
@@ -395,7 +430,63 @@ export function App() {
       probeSidecar(nextSidecar);
       return;
     }
+    if (mode === 'cloud-tts') {
+      const cfg = settings().cloudTts;
+      const preset = resolveCloudTtsPreset(cfg);
+      if (cfg.baseUrl.trim()) {
+        void ensureRemoteOriginPermission(cfg.baseUrl, preset.permissionOrigins);
+      }
+    }
     void patchSettings({ routingMode: mode });
+  };
+
+  const activeCloudTtsPreset = createMemo(() => resolveCloudTtsPreset(settings().cloudTts));
+
+  const selectCloudTtsPreset = (presetId: CloudTtsPresetId) => {
+    const preset = CLOUD_TTS_PRESETS.find((p) => p.id === presetId) ?? CLOUD_TTS_PRESETS[0]!;
+    setCloudTtsTest(null);
+    const prev = settings().cloudTts;
+    void patchSettings({
+      cloudTts: {
+        ...prev,
+        presetId: preset.id,
+        protocol: preset.protocol,
+        baseUrl: preset.id === 'custom' ? prev.baseUrl : preset.baseUrl,
+        model: preset.defaultModel || prev.model,
+        voice: preset.id === 'custom' ? prev.voice : preset.defaultVoice,
+      },
+    });
+  };
+
+  const runCloudTtsTest = async () => {
+    const cfg = settings().cloudTts;
+    const preset = resolveCloudTtsPreset(cfg);
+    const targetUrl = cfg.baseUrl.trim() || preset.baseUrl;
+    if (targetUrl) {
+      const granted = await ensureRemoteOriginPermission(targetUrl, preset.permissionOrigins);
+      if (!granted) {
+        setCloudTtsTest({
+          ok: false,
+          message: '未授予该云端域名的访问权限，请允许后重试',
+          latencyMs: 0,
+        });
+        return;
+      }
+    }
+    setTestingCloudTts(true);
+    try {
+      const res = await testCloudTtsConnection({
+        ...cfg,
+        protocol: cfg.protocol || preset.protocol,
+        baseUrl: targetUrl,
+      });
+      setCloudTtsTest(res);
+      if (res.ok && res.audio) {
+        void playPreviewAudio(res.audio.buffer).catch(() => {});
+      }
+    } finally {
+      setTestingCloudTts(false);
+    }
   };
 
   const setPlaybackRate = (rate: number) => {
@@ -1080,14 +1171,270 @@ export function App() {
                 </span>
               </button>
             </div>
+
+            {/* 云端 TTS（按需启用，不进入智能自动） */}
+            <div
+              class={[
+                'rounded-xl border p-3 transition',
+                {
+                  'border-amber-500/70 bg-amber-500/8': settings().routingMode === 'cloud-tts',
+                  'border-zinc-800 bg-zinc-900/50 hover:border-zinc-700':
+                    settings().routingMode !== 'cloud-tts',
+                },
+              ]}
+            >
+              <button
+                type="button"
+                onClick={() => selectRoutingMode('cloud-tts')}
+                class="flex w-full items-center justify-between gap-2 text-left"
+              >
+                <div>
+                  <div class="flex items-center gap-1.5">
+                    <span class="font-medium text-zinc-100">云端 TTS</span>
+                    <span class="rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-300">
+                      {activeCloudTtsPreset().shortLabel}
+                    </span>
+                  </div>
+                  <p class="mt-0.5 text-[11px] text-zinc-400">
+                    Qwen-Audio-4 / CosyVoice2 / Kokoro / Fish · 仅手动切换生效
+                  </p>
+                </div>
+                <span
+                  class={[
+                    'shrink-0 text-[11px]',
+                    {
+                      'text-emerald-400':
+                        settings().cloudTts.apiKey.trim().length > 0 ||
+                        settings().cloudTts.presetId === 'custom',
+                      'text-zinc-500':
+                        settings().cloudTts.apiKey.trim().length === 0 &&
+                        settings().cloudTts.presetId !== 'custom',
+                    },
+                  ]}
+                >
+                  {settings().cloudTts.apiKey.trim().length > 0 ||
+                  settings().cloudTts.presetId === 'custom'
+                    ? '已填 Key'
+                    : '待配置'}
+                </span>
+              </button>
+            </div>
           </section>
 
           {/* 2. 当前音色 / 预设（按选中方案只显示最相关的 1 项） */}
           <Show when={settings().routingMode !== 'web-speech'}>
             <section class="space-y-2">
               <h2 class="font-semibold text-zinc-200">
-                {settings().routingMode === 'sidecar' ? '本机模型预设' : '音色'}
+                {settings().routingMode === 'sidecar'
+                  ? '本机模型预设'
+                  : settings().routingMode === 'cloud-tts'
+                    ? '云端 TTS 配置'
+                    : '音色'}
               </h2>
+
+              <Show when={settings().routingMode === 'cloud-tts'}>
+                <div class="space-y-2.5 rounded-xl border border-zinc-800 bg-zinc-900/50 p-3">
+                  <label class="block space-y-1">
+                    <span class="text-[11px] text-zinc-400">服务商</span>
+                    <select
+                      value={activeCloudTtsPreset().id}
+                      onChange={(e) =>
+                        selectCloudTtsPreset(e.currentTarget.value as CloudTtsPresetId)
+                      }
+                      class="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100"
+                    >
+                      <For each={CLOUD_TTS_PRESETS}>
+                        {(preset) => <option value={preset.id}>{preset.label}</option>}
+                      </For>
+                    </select>
+                    <p class="text-[10px] text-zinc-500">{activeCloudTtsPreset().costHint}</p>
+                  </label>
+
+                  <Show when={activeCloudTtsPreset().id === 'custom'}>
+                    <label class="block space-y-1">
+                      <span class="text-[11px] text-zinc-400">
+                        接口地址（兼容 OpenAI `/v1/audio/speech`）
+                      </span>
+                      <input
+                        type="text"
+                        placeholder="https://your-gateway.example.com/v1/audio/speech"
+                        value={settings().cloudTts.baseUrl}
+                        onInput={(e) =>
+                          void patchSettings({
+                            cloudTts: { ...settings().cloudTts, baseUrl: e.currentTarget.value },
+                          })
+                        }
+                        class="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-1.5 font-mono text-[11px] text-zinc-100"
+                      />
+                    </label>
+                  </Show>
+
+                  <label class="block space-y-1">
+                    <span class="text-[11px] text-zinc-400">API Key（仅保存在本地）</span>
+                    <input
+                      type="password"
+                      placeholder="sk-..."
+                      value={settings().cloudTts.apiKey}
+                      onInput={(e) =>
+                        void patchSettings({
+                          cloudTts: { ...settings().cloudTts, apiKey: e.currentTarget.value },
+                        })
+                      }
+                      class="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-1.5 font-mono text-[11px] text-zinc-100"
+                    />
+                  </label>
+
+                  <Show
+                    when={activeCloudTtsPreset().models.length > 0}
+                    fallback={
+                      <label class="block space-y-1">
+                        <span class="text-[11px] text-zinc-400">模型名称</span>
+                        <input
+                          type="text"
+                          placeholder="例如 qwen-audio-4-tts / kokoro"
+                          value={settings().cloudTts.model}
+                          onInput={(e) =>
+                            void patchSettings({
+                              cloudTts: { ...settings().cloudTts, model: e.currentTarget.value },
+                            })
+                          }
+                          class="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-1.5 font-mono text-[11px] text-zinc-100"
+                        />
+                      </label>
+                    }
+                  >
+                    <label class="block space-y-1">
+                      <span class="text-[11px] text-zinc-400">模型</span>
+                      <select
+                        value={
+                          activeCloudTtsPreset().models.some((m) => m.id === settings().cloudTts.model)
+                            ? settings().cloudTts.model
+                            : CUSTOM_MODEL_SENTINEL
+                        }
+                        onChange={(e) => {
+                          const val = e.currentTarget.value;
+                          if (val === CUSTOM_MODEL_SENTINEL) {
+                            void patchSettings({
+                              cloudTts: { ...settings().cloudTts, model: '' },
+                            });
+                            return;
+                          }
+                          const preset = activeCloudTtsPreset();
+                          let nextVoice = settings().cloudTts.voice;
+                          if (preset.id === 'deepinfra') {
+                            if (val.toLowerCase().includes('qwen') && /^(zf_|zm_|af_|am_)/.test(nextVoice)) {
+                              nextVoice = 'Vivian';
+                            } else if (val.toLowerCase().includes('kokoro') && !/^(zf_|zm_|af_|am_)/.test(nextVoice)) {
+                              nextVoice = 'zf_xiaoxiao';
+                            }
+                          }
+                          void patchSettings({
+                            cloudTts: { ...settings().cloudTts, model: val, voice: nextVoice },
+                          });
+                        }}
+                        class="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100"
+                      >
+                        <For each={activeCloudTtsPreset().models}>
+                          {(m) => <option value={m.id}>{m.label}</option>}
+                        </For>
+                        <option value={CUSTOM_MODEL_SENTINEL}>自定义模型名…</option>
+                      </select>
+                    </label>
+                    <Show
+                      when={
+                        !activeCloudTtsPreset().models.some(
+                          (m) => m.id === settings().cloudTts.model,
+                        )
+                      }
+                    >
+                      <input
+                        type="text"
+                        placeholder="输入自定义模型 ID"
+                        value={settings().cloudTts.model}
+                        onInput={(e) =>
+                          void patchSettings({
+                            cloudTts: { ...settings().cloudTts, model: e.currentTarget.value },
+                          })
+                        }
+                        class="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-1.5 font-mono text-[11px] text-zinc-100"
+                      />
+                    </Show>
+                  </Show>
+
+                  <Show
+                    when={
+                      activeCloudTtsPreset().voices.length > 0 &&
+                      !activeCloudTtsPreset().voiceOptional
+                    }
+                    fallback={
+                      <label class="block space-y-1">
+                        <span class="text-[11px] text-zinc-400">音色 ID</span>
+                        <input
+                          type="text"
+                          placeholder={
+                            activeCloudTtsPreset().voicePlaceholder ?? '音色 ID（可选）'
+                          }
+                          value={settings().cloudTts.voice}
+                          onInput={(e) =>
+                            void patchSettings({
+                              cloudTts: { ...settings().cloudTts, voice: e.currentTarget.value },
+                            })
+                          }
+                          class="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-1.5 font-mono text-[11px] text-zinc-100"
+                        />
+                      </label>
+                    }
+                  >
+                    <label class="block space-y-1">
+                      <span class="text-[11px] text-zinc-400">音色</span>
+                      <select
+                        value={
+                          activeCloudTtsPreset().voices.some((v) => v.id === settings().cloudTts.voice)
+                            ? settings().cloudTts.voice
+                            : activeCloudTtsPreset().defaultVoice
+                        }
+                        onChange={(e) =>
+                          void patchSettings({
+                            cloudTts: { ...settings().cloudTts, voice: e.currentTarget.value },
+                          })
+                        }
+                        class="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100"
+                      >
+                        <For each={activeCloudTtsPreset().voices}>
+                          {(v) => <option value={v.id}>{v.label}</option>}
+                        </For>
+                      </select>
+                    </label>
+                  </Show>
+
+                  <div class="flex items-center gap-2 pt-0.5">
+                    <button
+                      type="button"
+                      disabled={testingCloudTts()}
+                      onClick={() => void runCloudTtsTest()}
+                      class="rounded-lg border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-[11px] font-medium text-zinc-100 transition hover:bg-zinc-700 disabled:opacity-50"
+                    >
+                      {testingCloudTts() ? '合成试听中…' : '测试并试听'}
+                    </button>
+                    <Show when={cloudTtsTest()}>
+                      {(res) => (
+                        <span
+                          class={[
+                            'min-w-0 flex-1 truncate text-[11px]',
+                            {
+                              'text-emerald-400': res().ok,
+                              'text-red-400': !res().ok,
+                            },
+                          ]}
+                          title={res().message}
+                        >
+                          {res().message}
+                        </span>
+                      )}
+                    </Show>
+                  </div>
+                </div>
+              </Show>
 
               <Show when={settings().routingMode === 'sidecar'}>
                 <div class="space-y-2.5">

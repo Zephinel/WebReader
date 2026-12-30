@@ -4,13 +4,13 @@ This card says what is active, what is next and what is not verified. The [log](
 
 ## Active
 
-WebReader Phase 3 (optional Layer 2 LLM ad/noise refinement and spoken code/table summaries, D-8), streamlined settings & default Kokoro Sidecar preset (D-7), in-page floating entry button + toolbar-to-Side-Panel interaction (D-9), and long-page extraction/IPC/Side-Panel performance hardening are delivered and verified on branch `feat/phase3-llm-refinement`.
+Phase 4 opt-in Cloud TTS integration (`D-10`) is implemented and built on branch `feat/cloud-tts`: multi-protocol `CloudTtsProvider` (Alibaba DashScope `qwen-audio-4-tts` / `qwen3-tts-flash` Beijing & Singapore, SiliconFlow, DeepInfra, Fish Audio, StepFun, and Custom OpenAI-compatible) plus dedicated **云端 TTS** voice-mode card in Side Panel (excluded from default `auto` routing).
 
 ## Next
 
-Merge `feat/phase3-llm-refinement` into `main` once approved by the owner, then decide post-MVP polish (extension icons, keyboard shortcuts, selection reading, or infinite-scroll incremental extraction).
+Owner reloads `.output/chrome-mv3/` in Chrome, selects **云端 TTS** in Side Panel Settings, enters an API key (e.g. DashScope / SiliconFlow / DeepInfra / Fish Audio / StepFun), clicks **测试并试听** and reads a page live; then confirm merging `feat/cloud-tts` into `main`.
 
 ## Not verified
 
-- Verified: `npm run test` (7 files / 25 tests), `npm run typecheck`, `npm run build`, `npm run check`, read-only `docaxioms garden` audit, and owner's live Chrome tryout (floating entry button, Side Panel, local `mlx-audio` Sidecar, and cloud LLM `AI 精筛` on multi-section pages).
-- Not run: live Chrome tryout against local Ollama/LM Studio, `.github/workflows/docaxioms.yml`, and `origin/main` base comparisons (no remote configured yet).
+- Verified: `npm run test` (8 files / 30 tests), `npm run typecheck`, `npm run build`, and `npm run check`.
+- Not run: live Chrome playback against real Cloud TTS API keys (requires interactive credentials test by owner), `.github/workflows/docaxioms.yml`, and `origin/main` base comparisons (no remote configured yet).

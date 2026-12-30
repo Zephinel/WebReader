@@ -19,6 +19,7 @@ import type {
   RuntimeMessage,
   WebReaderSettings,
 } from '../src/shared/types';
+import { testCloudTtsConnection } from '../src/tts/cloud-tts-provider';
 import { testSidecarConnection } from '../src/tts/openai-sidecar-provider';
 
 const OFFSCREEN_URL = '/offscreen.html';
@@ -40,6 +41,12 @@ function didEngineConfigChange(prev: WebReaderSettings, next: WebReaderSettings)
     prev.sidecar.baseUrl !== next.sidecar.baseUrl ||
     prev.sidecar.model !== next.sidecar.model ||
     prev.sidecar.voice !== next.sidecar.voice ||
+    prev.cloudTts.presetId !== next.cloudTts.presetId ||
+    prev.cloudTts.protocol !== next.cloudTts.protocol ||
+    prev.cloudTts.baseUrl !== next.cloudTts.baseUrl ||
+    prev.cloudTts.model !== next.cloudTts.model ||
+    prev.cloudTts.voice !== next.cloudTts.voice ||
+    prev.cloudTts.apiKey !== next.cloudTts.apiKey ||
     prev.localModels.miliVoice !== next.localModels.miliVoice ||
     prev.localModels.kokoroVoice !== next.localModels.kokoroVoice ||
     prev.localModels.kokoroDevice !== next.localModels.kokoroDevice
@@ -697,6 +704,11 @@ export default defineBackground(() => {
 
         case 'TEST_SIDECAR': {
           return testSidecarConnection(rawMessage.config);
+        }
+
+        case 'TEST_CLOUD_TTS': {
+          const result = await testCloudTtsConnection(rawMessage.config);
+          return { ok: result.ok, message: result.message, latencyMs: result.latencyMs };
         }
 
         case 'TEST_LLM': {

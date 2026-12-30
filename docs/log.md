@@ -78,3 +78,14 @@ Garden: 5 K3 descriptions and the stage card; 8 findings; by the agent, in a rea
 4. Kept `docs/decisions.md` untouched during gardening per `docaxioms/GARDEN.md` (zero contradictions found between D-1..D-9 and current code).
 5. checks loosened or changed, for line 5 of the acceptance sheet (what waits for the owner, and what the agent records; no base profile was compared with): none
 6. Confirm merging `feat/phase3-llm-refinement` into `main` (default: merge into `main` now) and whether to proceed to post-MVP polish next.
+
+## 2026-12-30 — Phase 4 opt-in Cloud TTS integration (D-10)
+
+Merged `feat/phase3-llm-refinement` into `main`, branched `feat/cloud-tts`, recorded owner decision D-10 and `docs/research/cloud-tts-research.md`, and implemented multi-protocol opt-in Cloud TTS (`src/tts/cloud-tts-provider.ts`) plus Side Panel zero-URL provider presets and live audio sample test. Ran `npm run test` (8 test files / 30 tests passed), `npm run typecheck`, `npm run build`, and `npm run check` (all exited 0).
+
+1. Implemented `CloudTtsProvider` (`src/tts/cloud-tts-provider.ts`) supporting three HTTPS REST wire protocols (`dashscope-multimodal` for Alibaba DashScope `qwen-audio-4-tts` / `qwen3-tts-flash` with inline base64 + `output.audio.url` download, `openai-speech` for SiliconFlow with `${model}:${voice}` auto-prefixing / DeepInfra / StepFun / Custom, and `fish-tts` for Fish Audio `s3-pro` / `s2-pro`), added built-in presets in `src/shared/catalog.ts`, kept `cloud-tts` strictly excluded from `auto` routing in `src/tts/provider.ts`, wired Offscreen/Background/Side Panel with per-origin optional HTTPS permissions (`https://*.aliyuncs.com/*` for DashScope OSS audio URLs), and added live sample synthesis preview (`测试并试听`) in `entrypoints/sidepanel/App.tsx`.
+2. Reload `.output/chrome-mv3/` in `chrome://extensions`, open Side Panel -> 「设置」-> select 「云端 TTS」, pick a provider (e.g. 阿里云百炼 / SiliconFlow / DeepInfra / Fish Audio / StepFun), enter an API key, click「测试并试听」to hear the sample audio, then read a web page to confirm streaming playback and zero cloud calls when switched back to「智能自动」.
+3. Live Chrome playback against real Cloud TTS API keys was not run (requires interactive user credentials); `.github/workflows/docaxioms.yml` and `origin/main` base comparisons were not run (no remote configured yet).
+4. Requested wildcard `https://*.aliyuncs.com/*` in `ensureRemoteOriginPermission` for DashScope presets so Offscreen can fetch temporary `dashscope-result-*.oss-*.aliyuncs.com` audio URLs without CORS failures; kept `cloud-tts` strictly opt-in (excluded from `auto` routing) per D-10.
+5. checks loosened or changed, for line 5 of the acceptance sheet (what waits for the owner, and what the agent records; no base profile was compared with): none
+6. Confirm live Cloud TTS playback works cleanly in Chrome and approve merging `feat/cloud-tts` into `main` (default: verify in Chrome, then merge into `main`).

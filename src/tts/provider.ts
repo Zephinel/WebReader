@@ -106,7 +106,9 @@ export class TtsRouter {
         noticeMessage:
           settings.routingMode === 'sidecar'
             ? '本机 Sidecar 未连接，已自动降级到系统 Web Speech 朗读。'
-            : `${settings.routingMode} 未就绪，已自动降级到系统 Web Speech 朗读。`,
+            : settings.routingMode === 'cloud-tts'
+              ? '云端 TTS 尚未配置 API Key 或端点，已自动降级到系统 Web Speech 朗读。'
+              : `${settings.routingMode} 未就绪，已自动降级到系统 Web Speech 朗读。`,
       };
     }
 

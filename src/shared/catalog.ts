@@ -1,4 +1,10 @@
-import type { LlmPresetId, LlmProviderId, MiliVoiceId } from './types';
+import type {
+  CloudTtsPresetId,
+  CloudTtsProtocol,
+  LlmPresetId,
+  LlmProviderId,
+  MiliVoiceId,
+} from './types';
 
 export const MILI_VOICES: ReadonlyArray<{ id: MiliVoiceId; label: string }> = [
   { id: 'suqing', label: '苏青（女声·清晰）' },
@@ -35,6 +41,188 @@ export const SIDECAR_QWEN3_VOICES: ReadonlyArray<{ id: string; label: string }> 
   { id: 'Ryan', label: 'Ryan（英文男声·有力）' },
   { id: 'Aiden', label: 'Aiden（英文男声·阳光）' },
 ];
+
+export interface CloudTtsPreset {
+  id: CloudTtsPresetId;
+  label: string;
+  shortLabel: string;
+  protocol: CloudTtsProtocol;
+  baseUrl: string;
+  /** Optional explicit host permission patterns (e.g. wildcard aliyuncs.com for DashScope OSS audio URLs) */
+  permissionOrigins?: ReadonlyArray<string>;
+  costHint: string;
+  defaultModel: string;
+  defaultVoice: string;
+  voiceOptional?: boolean;
+  voicePlaceholder?: string;
+  models: ReadonlyArray<{ id: string; label: string }>;
+  voices: ReadonlyArray<{ id: string; label: string }>;
+}
+
+export const CLOUD_TTS_PRESETS: ReadonlyArray<CloudTtsPreset> = [
+  {
+    id: 'dashscope-cn',
+    label: '阿里云百炼 · 国内（Qwen-Audio-4-TTS）',
+    shortLabel: '百炼 Qwen',
+    protocol: 'dashscope-multimodal',
+    baseUrl: 'https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation',
+    permissionOrigins: ['https://*.aliyuncs.com/*'],
+    costHint: '约 ¥1.4 / 万字（138 语种 + 24 方言 · 北京区 Key）',
+    defaultModel: 'qwen-audio-4-tts',
+    defaultVoice: 'Cherry',
+    models: [
+      { id: 'qwen-audio-4-tts', label: 'qwen-audio-4-tts（推荐 · 最新旗舰）' },
+      { id: 'qwen3-tts-flash', label: 'qwen3-tts-flash（极速 · 约 ¥1.05/万字）' },
+    ],
+    voices: [
+      { id: 'Cherry', label: 'Cherry（中文女声·自然甜美）' },
+      { id: 'Serena', label: 'Serena（中文女声·温柔知性）' },
+      { id: 'Ethan', label: 'Ethan（男声·清晰沉稳）' },
+      { id: 'Chelsie', label: 'Chelsie（女声·明亮清晰）' },
+      { id: 'Dylan', label: 'Dylan（男声·随和自然）' },
+      { id: 'Ryan', label: 'Ryan（英文男声·有力）' },
+    ],
+  },
+  {
+    id: 'dashscope-intl',
+    label: '阿里云百炼 · 新加坡国际区（Qwen-Audio-4-TTS）',
+    shortLabel: '百炼国际',
+    protocol: 'dashscope-multimodal',
+    baseUrl: 'https://dashscope-intl.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation',
+    permissionOrigins: ['https://*.aliyuncs.com/*'],
+    costHint: '约 $19.7 / 百万字（新加坡国际区 Key）',
+    defaultModel: 'qwen-audio-4-tts',
+    defaultVoice: 'Cherry',
+    models: [
+      { id: 'qwen-audio-4-tts', label: 'qwen-audio-4-tts（推荐 · 最新旗舰）' },
+      { id: 'qwen3-tts-flash', label: 'qwen3-tts-flash（极速 · 约 $15/百万字）' },
+    ],
+    voices: [
+      { id: 'Cherry', label: 'Cherry（女声·自然甜美）' },
+      { id: 'Serena', label: 'Serena（女声·温柔知性）' },
+      { id: 'Ethan', label: 'Ethan（男声·清晰沉稳）' },
+      { id: 'Chelsie', label: 'Chelsie（女声·明亮清晰）' },
+      { id: 'Dylan', label: 'Dylan（男声·随和自然）' },
+      { id: 'Ryan', label: 'Ryan（英文男声·有力）' },
+    ],
+  },
+  {
+    id: 'siliconflow',
+    label: '硅基流动 SiliconFlow（CosyVoice2 / IndexTTS）',
+    shortLabel: 'SiliconFlow',
+    protocol: 'openai-speech',
+    baseUrl: 'https://api.siliconflow.cn/v1/audio/speech',
+    costHint: '约 ¥1.5 / 万汉字（国内直连 · 可复用 AI 精筛 Key）',
+    defaultModel: 'FunAudioLLM/CosyVoice2-0.5B',
+    defaultVoice: 'anna',
+    models: [
+      { id: 'FunAudioLLM/CosyVoice2-0.5B', label: 'CosyVoice2-0.5B（推荐 · 低延迟中英）' },
+      { id: 'IndexTeam/IndexTTS-2', label: 'IndexTTS-2（自然情感）' },
+      { id: 'fishaudio/fish-speech-1.5', label: 'Fish-Speech-1.5（高拟真）' },
+    ],
+    voices: [
+      { id: 'anna', label: 'Anna（沉稳女声）' },
+      { id: 'claire', label: 'Claire（温柔女声）' },
+      { id: 'bella', label: 'Bella（活力女声）' },
+      { id: 'diana', label: 'Diana（欢快女声）' },
+      { id: 'alex', label: 'Alex（沉稳男声）' },
+      { id: 'benjamin', label: 'Benjamin（低沉男声）' },
+      { id: 'charles', label: 'Charles（磁性男声）' },
+      { id: 'david', label: 'David（爽朗男声）' },
+    ],
+  },
+  {
+    id: 'deepinfra',
+    label: 'DeepInfra（Kokoro 超低价 / Qwen3-TTS）',
+    shortLabel: 'DeepInfra',
+    protocol: 'openai-speech',
+    baseUrl: 'https://api.deepinfra.com/v1/openai/audio/speech',
+    costHint: 'Kokoro 约 ¥0.07 / 万字 · Qwen3 约 ¥1.42 / 万字',
+    defaultModel: 'hexgrad/Kokoro-82M',
+    defaultVoice: 'zf_xiaoxiao',
+    models: [
+      { id: 'hexgrad/Kokoro-82M', label: 'Kokoro-82M（极致低价 · 约 ¥0.07/万字）' },
+      { id: 'Qwen/Qwen3-TTS', label: 'Qwen3-TTS（中英高自然度 · 约 ¥1.42/万字）' },
+    ],
+    voices: [
+      { id: 'zf_xiaoxiao', label: 'zf_xiaoxiao（中文女声 · Kokoro）' },
+      { id: 'zm_yunxi', label: 'zm_yunxi（中文男声 · Kokoro）' },
+      { id: 'af_bella', label: 'af_bella（英文女声 · Kokoro）' },
+      { id: 'af_heart', label: 'af_heart（英文女声·自然 · Kokoro）' },
+      { id: 'Vivian', label: 'Vivian（中文女声 · Qwen3）' },
+      { id: 'Serena', label: 'Serena（中文女声·温柔 · Qwen3）' },
+      { id: 'Ethan', label: 'Ethan（男声·沉稳 · Qwen3）' },
+    ],
+  },
+  {
+    id: 'fish-audio',
+    label: 'Fish Audio（S3 Pro / S2 Pro）',
+    shortLabel: 'Fish Audio',
+    protocol: 'fish-tts',
+    baseUrl: 'https://api.fish.audio/v1/tts',
+    costHint: '约 ¥3.2 / 万汉字 · 英文 ¥1.06 / 万字（拟人度顶级）',
+    defaultModel: 's3-pro',
+    defaultVoice: '',
+    voiceOptional: true,
+    voicePlaceholder: '可选：粘贴 Fish 音色 Reference ID（留空用默认音色）',
+    models: [
+      { id: 's3-pro', label: 's3-pro（推荐 · 中英旗舰）' },
+      { id: 's2-pro', label: 's2-pro（经典稳定）' },
+    ],
+    voices: [{ id: '', label: '默认系统音色（或下方填自定义 Reference ID）' }],
+  },
+  {
+    id: 'stepfun',
+    label: '阶跃星辰 StepFun（StepAudio 3 TTS）',
+    shortLabel: 'StepFun',
+    protocol: 'openai-speech',
+    baseUrl: 'https://api.stepfun.com/v1/audio/speech',
+    costHint: '约 ¥2.85 / 万汉字（国内直连 · 情感表现力强）',
+    defaultModel: 'stepaudio-3-tts',
+    defaultVoice: 'lively-girl',
+    models: [{ id: 'stepaudio-3-tts', label: 'stepaudio-3-tts（推荐 · StepAudio 3）' }],
+    voices: [
+      { id: 'lively-girl', label: 'lively-girl（活力女声）' },
+      { id: 'elegantgentle-female', label: 'elegantgentle-female（气质温婉）' },
+      { id: 'livelybreezy-female', label: 'livelybreezy-female（活力轻快）' },
+      { id: 'qingchunshaonv', label: 'qingchunshaonv（青春少女）' },
+      { id: 'vibrant-youth', label: 'vibrant-youth（活力青年）' },
+      { id: 'soft-spoken-gentleman', label: 'soft-spoken-gentleman（温润绅士）' },
+      { id: 'magnetic-voiced-male', label: 'magnetic-voiced-male（磁性男声）' },
+      { id: 'wenrounansheng', label: 'wenrounansheng（温柔男声）' },
+      { id: 'zixinnansheng', label: 'zixinnansheng（自信男声）' },
+    ],
+  },
+  {
+    id: 'custom',
+    label: '自定义 OpenAI 兼容 /v1/audio/speech',
+    shortLabel: '自定义云端',
+    protocol: 'openai-speech',
+    baseUrl: '',
+    costHint: '兼容任意 OpenAI /v1/audio/speech 中转站或自建服务',
+    defaultModel: '',
+    defaultVoice: '',
+    voiceOptional: true,
+    voicePlaceholder: '音色 ID（如 alloy / Cherry）',
+    models: [],
+    voices: [],
+  },
+];
+
+export function resolveCloudTtsPreset(config: {
+  presetId?: CloudTtsPresetId;
+  baseUrl?: string;
+}): CloudTtsPreset {
+  if (config.presetId) {
+    const exact = CLOUD_TTS_PRESETS.find((p) => p.id === config.presetId);
+    if (exact) return exact;
+  }
+  const normalized = (config.baseUrl ?? '').trim().replace(/\/+$/, '').toLowerCase();
+  const byUrl = CLOUD_TTS_PRESETS.find(
+    (p) => p.baseUrl && p.baseUrl.toLowerCase() === normalized,
+  );
+  return byUrl ?? CLOUD_TTS_PRESETS[0]!;
+}
 
 export interface LlmProviderPreset {
   id: LlmPresetId;

@@ -13,11 +13,13 @@ export const ROUTING_MODE_LABELS: Record<TtsRoutingMode, string> = {
   'mili-tts': '端侧中文',
   kokoro: '端侧双语',
   sidecar: '本机加速',
+  'cloud-tts': '云端 TTS',
   'web-speech': '系统语音',
 };
 
 export const ENGINE_SHORT_LABELS: Record<TtsProviderId, string> = {
   sidecar: '本机 Sidecar',
+  'cloud-tts': '云端 TTS',
   'mili-tts': 'mili-tts',
   kokoro: 'Kokoro',
   'web-speech': '系统语音',
@@ -25,6 +27,7 @@ export const ENGINE_SHORT_LABELS: Record<TtsProviderId, string> = {
 
 export const ENGINE_FRIENDLY_LABELS: Record<TtsProviderId, string> = {
   sidecar: '本机加速 (Sidecar)',
+  'cloud-tts': '云端 TTS',
   'mili-tts': '端侧中文 (mili-tts)',
   kokoro: '端侧双语 (Kokoro)',
   'web-speech': '系统语音',
@@ -87,6 +90,10 @@ export function createSwitchingNotice(
         ? 'Qwen3-TTS'
         : 'Sidecar';
     return { kind: 'info', text: `正在切换至本机加速 (${modelTag})…` };
+  }
+  if (routingMode === 'cloud-tts') {
+    const label = settings.cloudTts.model || '云端 TTS';
+    return { kind: 'info', text: `正在切换至云端 TTS (${label})…` };
   }
   return {
     kind: 'info',
