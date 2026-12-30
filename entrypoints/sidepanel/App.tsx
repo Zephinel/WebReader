@@ -1,5 +1,11 @@
 import { createSignal, For, onSettled, Show } from 'solid-js';
-import { formatBytes, KOKORO_VOICES, MILI_VOICES } from '../../src/shared/catalog';
+import {
+  formatBytes,
+  KOKORO_VOICES,
+  MILI_VOICES,
+  SIDECAR_KOKORO_VOICES,
+  SIDECAR_QWEN3_VOICES,
+} from '../../src/shared/catalog';
 import {
   createEmptySnapshot,
   formatEngineStatusLine,
@@ -210,6 +216,16 @@ export function App() {
 
   const activeSidecarPreset = () =>
     settings().sidecar.model.toLowerCase().includes('qwen3') ? 'qwen3' : 'kokoro';
+
+  const sidecarVoiceOptions = () => {
+    const base =
+      activeSidecarPreset() === 'qwen3' ? SIDECAR_QWEN3_VOICES : SIDECAR_KOKORO_VOICES;
+    const current = settings().sidecar.voice.trim();
+    if (current && !base.some((v) => v.id.toLowerCase() === current.toLowerCase())) {
+      return [{ id: current, label: `${current}（自定义）` }, ...base];
+    }
+    return base;
+  };
 
   const activeEngineLabel = () => formatEngineStatusLine(snapshot());
 
@@ -616,43 +632,62 @@ export function App() {
               </h2>
 
               <Show when={settings().routingMode === 'sidecar'}>
-                <div class="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void patchSettings({ sidecar: { ...MLX_KOKORO_SIDECAR_PRESET } })
-                    }
-                    class={[
-                      'rounded-lg border px-2.5 py-2 text-left transition',
-                      {
-                        'border-emerald-500/60 bg-emerald-500/12 text-emerald-200':
-                          activeSidecarPreset() === 'kokoro',
-                        'border-zinc-800 bg-zinc-900/60 text-zinc-300 hover:border-zinc-700':
-                          activeSidecarPreset() !== 'kokoro',
-                      },
-                    ]}
-                  >
-                    <div class="font-medium">极速流畅（推荐）</div>
-                    <div class="mt-0.5 text-[10px] opacity-75">Kokoro-82M · M1 4×实时</div>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void patchSettings({ sidecar: { ...MLX_QWEN3_SIDECAR_PRESET } })
-                    }
-                    class={[
-                      'rounded-lg border px-2.5 py-2 text-left transition',
-                      {
-                        'border-amber-500/60 bg-amber-500/12 text-amber-200':
-                          activeSidecarPreset() === 'qwen3',
-                        'border-zinc-800 bg-zinc-900/60 text-zinc-300 hover:border-zinc-700':
-                          activeSidecarPreset() !== 'qwen3',
-                      },
-                    ]}
-                  >
-                    <div class="font-medium">高表现力</div>
-                    <div class="mt-0.5 text-[10px] opacity-75">Qwen3-TTS · Pro/Max</div>
-                  </button>
+                <div class="space-y-2.5">
+                  <div class="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void patchSettings({ sidecar: { ...MLX_KOKORO_SIDECAR_PRESET } })
+                      }
+                      class={[
+                        'rounded-lg border px-2.5 py-2 text-left transition',
+                        {
+                          'border-emerald-500/60 bg-emerald-500/12 text-emerald-200':
+                            activeSidecarPreset() === 'kokoro',
+                          'border-zinc-800 bg-zinc-900/60 text-zinc-300 hover:border-zinc-700':
+                            activeSidecarPreset() !== 'kokoro',
+                        },
+                      ]}
+                    >
+                      <div class="font-medium">极速流畅（推荐）</div>
+                      <div class="mt-0.5 text-[10px] opacity-75">Kokoro-82M · M1 4×实时</div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void patchSettings({ sidecar: { ...MLX_QWEN3_SIDECAR_PRESET } })
+                      }
+                      class={[
+                        'rounded-lg border px-2.5 py-2 text-left transition',
+                        {
+                          'border-amber-500/60 bg-amber-500/12 text-amber-200':
+                            activeSidecarPreset() === 'qwen3',
+                          'border-zinc-800 bg-zinc-900/60 text-zinc-300 hover:border-zinc-700':
+                            activeSidecarPreset() !== 'qwen3',
+                        },
+                      ]}
+                    >
+                      <div class="font-medium">高表现力</div>
+                      <div class="mt-0.5 text-[10px] opacity-75">Qwen3-TTS · Pro/Max</div>
+                    </button>
+                  </div>
+
+                  <label class="block space-y-1">
+                    <span class="text-[11px] text-zinc-400">本机音色</span>
+                    <select
+                      value={settings().sidecar.voice}
+                      onChange={(e) =>
+                        void patchSettings({
+                          sidecar: { ...settings().sidecar, voice: e.currentTarget.value },
+                        })
+                      }
+                      class="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100"
+                    >
+                      <For each={sidecarVoiceOptions()}>
+                        {(voice) => <option value={voice.id}>{voice.label}</option>}
+                      </For>
+                    </select>
+                  </label>
                 </div>
               </Show>
 
@@ -693,43 +728,65 @@ export function App() {
               </Show>
 
               <Show when={settings().routingMode === 'auto'}>
-                <div class="grid grid-cols-2 gap-2">
-                  <label class="block space-y-1">
-                    <span class="text-[11px] text-zinc-400">中文音色</span>
-                    <select
-                      value={settings().localModels.miliVoice}
-                      onChange={(e) => {
-                        const miliVoice = e.currentTarget.value as MiliVoiceId;
-                        void patchSettings({
-                          localModels: { ...settings().localModels, miliVoice },
-                        }).then(() => refreshModelStatuses());
-                      }}
-                      class="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100"
-                    >
-                      <For each={MILI_VOICES}>
-                        {(voice) => <option value={voice.id}>{voice.label}</option>}
-                      </For>
-                    </select>
-                  </label>
-                  <label class="block space-y-1">
-                    <span class="text-[11px] text-zinc-400">双语音色</span>
-                    <select
-                      value={settings().localModels.kokoroVoice}
-                      onChange={(e) =>
-                        void patchSettings({
-                          localModels: {
-                            ...settings().localModels,
-                            kokoroVoice: e.currentTarget.value,
-                          },
-                        })
-                      }
-                      class="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100"
-                    >
-                      <For each={KOKORO_VOICES}>
-                        {(voice) => <option value={voice.id}>{voice.label}</option>}
-                      </For>
-                    </select>
-                  </label>
+                <div class="space-y-2">
+                  <Show when={settings().sidecar.enabled && sidecarOnline()}>
+                    <label class="block space-y-1">
+                      <span class="text-[11px] text-zinc-400">
+                        本机音色（当前生效 · {activeSidecarPreset() === 'qwen3' ? 'Qwen3-TTS' : 'Kokoro-82M'}）
+                      </span>
+                      <select
+                        value={settings().sidecar.voice}
+                        onChange={(e) =>
+                          void patchSettings({
+                            sidecar: { ...settings().sidecar, voice: e.currentTarget.value },
+                          })
+                        }
+                        class="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100"
+                      >
+                        <For each={sidecarVoiceOptions()}>
+                          {(voice) => <option value={voice.id}>{voice.label}</option>}
+                        </For>
+                      </select>
+                    </label>
+                  </Show>
+                  <div class="grid grid-cols-2 gap-2">
+                    <label class="block space-y-1">
+                      <span class="text-[11px] text-zinc-400">离线中文音色</span>
+                      <select
+                        value={settings().localModels.miliVoice}
+                        onChange={(e) => {
+                          const miliVoice = e.currentTarget.value as MiliVoiceId;
+                          void patchSettings({
+                            localModels: { ...settings().localModels, miliVoice },
+                          }).then(() => refreshModelStatuses());
+                        }}
+                        class="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100"
+                      >
+                        <For each={MILI_VOICES}>
+                          {(voice) => <option value={voice.id}>{voice.label}</option>}
+                        </For>
+                      </select>
+                    </label>
+                    <label class="block space-y-1">
+                      <span class="text-[11px] text-zinc-400">离线双语音色</span>
+                      <select
+                        value={settings().localModels.kokoroVoice}
+                        onChange={(e) =>
+                          void patchSettings({
+                            localModels: {
+                              ...settings().localModels,
+                              kokoroVoice: e.currentTarget.value,
+                            },
+                          })
+                        }
+                        class="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100"
+                      >
+                        <For each={KOKORO_VOICES}>
+                          {(voice) => <option value={voice.id}>{voice.label}</option>}
+                        </For>
+                      </select>
+                    </label>
+                  </div>
                 </div>
               </Show>
             </section>
