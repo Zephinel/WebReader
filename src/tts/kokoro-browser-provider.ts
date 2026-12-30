@@ -476,8 +476,16 @@ export class KokoroBrowserProvider implements TtsProvider {
   }
 
   async dispose(): Promise<void> {
+    const active = this.tts;
     this.tts = null;
     this.loadPromise = null;
     this.loadedDevicePref = null;
+    if (active) {
+      try {
+        await (active as unknown as { model?: { dispose?: () => Promise<void> } }).model?.dispose?.();
+      } catch {
+        // Ignore ONNX/WebGPU dispose errors.
+      }
+    }
   }
 }

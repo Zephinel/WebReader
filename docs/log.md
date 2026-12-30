@@ -39,3 +39,17 @@ Delivered Phase 2 built-in browser on-device TTS engines (`mili-tts` WASM + `Kok
 4. Bundled the Apache-2.0 `mili_web` WASM runtime (~3.5 MB) in `public/mili/` and copied `onnxruntime-web`'s `ort-wasm-simd-threaded.asyncify.{mjs,wasm}` at WXT `build:done` into `.output/chrome-mv3/ort/` (rather than committing 28 MB ORT binaries to Git) so both engines comply with MV3 CSP without CDN script loads; added Hugging Face weight domains (`huggingface.co`, `*.huggingface.co`, `*.hf.co`) to `host_permissions`.
 5. checks loosened or changed, for line 5 of the acceptance sheet (what waits for the owner, and what the agent records; no base profile was compared with): none
 6. Confirm Phase 2 on-device engines and Sidecar Kokoro-82M playback work as expected after reloading in Chrome, and confirm whether to proceed to Phase 3 (optional LLM content refinement) or merge `feat/mvp-design` into `main` (default: verify in Chrome first, then decide Phase 3 vs merge).
+
+
+## 2026-12-30 — Docaxioms gardening audit & v0.1 baseline merge to `main`
+
+Ran a read-only gardening audit (`docaxioms/GARDEN.md` Steps 1–5) across all 5 K3 descriptions and `CURRENT.md`, fixed all 8 doc findings plus the underlying `KokoroBrowserProvider.dispose()` GPU session release bug (`model.dispose()`), verified `npm run test` (6 test files / 18 tests passed), `npm run typecheck`, `npm run build`, `npx --no-install docaxioms onboard`, and `npm run check` (all exited 0), and merged `feat/mvp-design` into `main` before branching `feat/phase3-llm-refinement`.
+
+Garden: 5 K3 descriptions and the stage card; 8 findings (plus 1 D-6 default-preset discrepancy reported to owner); by the agent, in a read-only session
+
+1. Audited `AGENTS.md`, `docs/README.md`, `docs/governance.md`, `docs/architecture.md`, `docs/product.md`, and `CURRENT.md` in a separate read-only session (`research` subagent), fixed all 8 drift findings across `CURRENT.md`, `docs/architecture.md`, and `docs/product.md`, wired `model.dispose()` in `src/tts/kokoro-browser-provider.ts` so GPU memory is actually freed on engine switch, and merged `feat/mvp-design` into `main` as the v0.1 baseline.
+2. Spot-check `docs/architecture.md`, `docs/product.md`, `CURRENT.md`, and `docs/log.md`, and confirm the D-6 default Sidecar preset record below.
+3. `KokoroBrowserProvider.dispose()` calling `model.dispose()` was verified by typecheck/build only (not profiled in Chrome DevTools); `.github/workflows/docaxioms.yml` and `origin/main` base comparisons were not run (no remote configured yet).
+4. Kept `D-6` untouched per `docaxioms/GARDEN.md` rather than silently rewriting an active owner decision to match the `Kokoro-82M-bf16` default preset chosen during live M1 benchmarking.
+5. checks loosened or changed, for line 5 of the acceptance sheet (what waits for the owner, and what the agent records; no base profile was compared with): none
+6. Confirm recording a new owner decision adopting `mlx-community/Kokoro-82M-bf16` as the default Sidecar preset (with `Qwen3-TTS-0.6B` kept as the secondary preset, partly superseding D-6) and adopting the streamlined Side Panel settings layout (default: record the new decision alongside Phase 3 design decisions); confirm Phase 3 LLM refinement design choices before coding.

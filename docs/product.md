@@ -7,21 +7,21 @@ Kind: Norm (decided product intent, D-2 and D-5) and Description of implemented 
 WebReader is a **Chromium Manifest V3 (MV3)** browser extension targeting Chrome, Edge, and Arc first (D-2).
 
 - **Languages:** Native support for Chinese, English, and mixed Chinese–English web pages (`zh-en-mixed`), including code-switched technical articles and bilingual docs (D-2).
-- **Minimal permissions:** Uses `activeTab` and `scripting` so WebReader only injects `entrypoints/reader.content/index.tsx` and reads a page's DOM after the user clicks the toolbar icon, alongside `sidePanel`, `offscreen`, and `storage`. Host permissions are limited to localhost Sidecar (`http://localhost/*`, `http://127.0.0.1/*`) and Hugging Face model weight downloads (`https://huggingface.co/*`, `https://*.huggingface.co/*`, `https://*.hf.co/*`), with optional host permissions for user-configured remote endpoints.
+- **Minimal permissions:** Uses `activeTab` and `scripting` so WebReader only injects `entrypoints/reader.content/index.tsx` and reads a page's DOM after an explicit user action (clicking the toolbar icon or the Side Panel's read/re-extract controls), alongside `sidePanel`, `offscreen`, and `storage`. Host permissions are limited to localhost Sidecar (`http://localhost/*`, `http://127.0.0.1/*`) and Hugging Face model weight downloads (`https://huggingface.co/*`, `https://*.huggingface.co/*`, `https://*.hf.co/*`), with optional host permissions for user-configured remote endpoints.
 
 ## User interface and reading flow
 
 WebReader combines a lightweight in-page player with an expandable Side Panel (D-5):
 
-1. **Toolbar icon click (implemented in `entrypoints/reader.content/index.tsx` and `src/ui/FloatingPlayer.tsx`):** Extracts meaningful page content, highlights the active paragraph directly on the page, and shows a compact **Floating Mini Player** (isolated in Shadow DOM so page styles never break it).
-   - Core controls: play/pause, previous/next paragraph, playback rate, active TTS engine badge (`Sidecar`, `mili-tts`, `Kokoro`, `Web Speech`), and an expand button.
+1. **Toolbar icon click (implemented in `entrypoints/reader.content/index.tsx` and `src/ui/FloatingPlayer.tsx`):** Extracts meaningful page content, highlights the active paragraph directly on the page, and shows a fixed-width **Floating Mini Player** (isolated in Shadow DOM so page styles never break it).
+   - Core controls: play/pause, previous/next paragraph, playback rate, live status dot + engine/backend badge (`Sidecar`, `mili-tts`, `Kokoro`, `系统语音`, with backend or `合成中` phase), expand button (`正文`), close button (`×`), and auto-expiring / live-progress status pill (`src/ui/NoticeBanner.tsx`).
    - Direct navigation: clicking any extracted paragraph on the page jumps playback to that paragraph.
-2. **Expandable Chrome Side Panel (implemented in `entrypoints/sidepanel/App.tsx`):** Clicking the expand button (or opening the Side Panel) displays two tabs — **正文** (cleaned, ad-free article synced to active paragraph playback with per-paragraph skip toggles) and **设置**:
-   - **Minimal primary settings screen (zero-config optimal default):**
-     - **Voice mode cards** (default **智能自动**: auto-uses local Sidecar `mlx-audio` + `Kokoro-82M` when online, otherwise routes to on-device `mili-tts` for Mandarin / `Kokoro-82M-v1.1-zh` for mixed zh-en, falling back silently to Web Speech while uncached, with one-click 7 MB Mandarin download prompt; plus explicit **浏览器离线·中文极速**, **浏览器离线·中英双语**, and **本机 Mac 加速** cards with inline download progress and live status badges);
-     - **Context-sensitive voice / preset selector** (shows only the relevant voice or Sidecar preset for the selected mode);
+2. **Expandable Chrome Side Panel (implemented in `entrypoints/sidepanel/App.tsx`):** Clicking `正文` (or opening the Side Panel) displays a live status header (`mode → engine (backend) · phase`), an overlay toast banner (`src/ui/NoticeBanner.tsx`), and two tabs — **正文** (cleaned, ad-free article synced to active paragraph playback with per-paragraph skip toggles) and **设置**:
+   - **Minimal primary settings screen:**
+     - **Voice mode cards:** default **智能自动** (follows the three-tier routing stack in [Architecture](architecture.md#tts-provider-architecture), with a one-click 7 MB Mandarin download prompt when uncached), plus explicit **浏览器离线 · 中文极速**, **浏览器离线 · 中英双语**, and **本机 Mac 加速** cards with inline download progress and live status badges;
+     - **Context-sensitive voice / preset selector:** displays only the voice dropdown or Sidecar model preset (`Kokoro-82M` / `Qwen3-TTS` + verified voice list) relevant to the active mode;
      - **Playback rate slider** with quick presets (`1.0×` / `1.25×` / `1.5×` / `1.75×`).
-   - **Collapsible 「高级设置与缓存」 drawer (collapsed by default):** one-click reset to recommended defaults, Web Speech-only toggle, code-block policy, per-model cache size and clear controls (`mili-tts` ~7 MB, `Kokoro-82M-v1.1-zh` ~121 MB WASM Q8 / ~324 MB WebGPU FP32), Kokoro WebGPU/WASM backend selector, and custom Sidecar endpoint / API key / connectivity test. Planned for Phase 3: optional LLM content refinement controls.
+   - **Collapsible 「高级设置与缓存」 drawer (collapsed by default):** one-click reset to recommended defaults, Web Speech-only toggle, code-block policy, per-model cache inspection and clear controls, Kokoro WebGPU/WASM backend selector, and custom Sidecar endpoint / API key / connectivity test. Planned for Phase 3: optional LLM content refinement controls.
 
 ## Privacy and data boundaries
 
