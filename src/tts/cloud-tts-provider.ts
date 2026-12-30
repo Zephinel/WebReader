@@ -62,10 +62,20 @@ function formatOpenAiVoice(config: CloudTtsConfig): string {
   return voice;
 }
 
-function mapDashScopeLanguage(lang: SpeechChunk['lang']): string {
-  if (lang === 'zh') return 'Chinese';
-  if (lang === 'en') return 'English';
-  return 'Auto';
+function isDashScopeSpeechSynthesizerModel(model: string): boolean {
+  const m = model.trim().toLowerCase();
+  return m.startsWith('qwen-audio-') || m.startsWith('cosyvoice');
+}
+
+function resolveDashScopeTtsUrl(rawBaseUrl: string, model: string): string {
+  const normalized = normalizeUrl(rawBaseUrl);
+  if (isDashScopeSpeechSynthesizerModel(model)) {
+    return normalized.replace(
+      /\/api\/v1\/services\/aigc\/multimodal-generation\/generation$/i,
+      '/api/v1/services/audio/tts/SpeechSynthesizer',
+    );
+  }
+  return normalized;
 }
 
 /**
@@ -185,22 +195,31 @@ export class CloudTtsProvider implements TtsProvider {
     chunk: SpeechChunk,
     opts: SynthesizeOptions,
   ): Promise<AudioPayload> {
-    const url = normalizeUrl(cfg.baseUrl);
+    const model = cfg.model.trim();
+    const isSpeechSynthesizer = isDashScopeSpeechSynthesizerModel(model);
+    const url = resolveDashScopeTtsUrl(cfg.baseUrl, model);
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${cfg.apiKey.trim()}`,
     };
 
-    const input: Record<string, unknown> = {
-      text: chunk.text,
-      language_type: mapDashScopeLanguage(chunk.lang),
-    };
+    const input: Record<string, unknown> = isSpeechSynthesizer
+      ? {
+          text: chunk.text,
+          format: 'mp3',
+          sample_rate: 22050,
+        }
+      : {
+          text: chunk.text,
+          language_type:
+            chunk.lang === 'zh' ? 'Chinese' : chunk.lang === 'en' ? 'English' : 'Auto',
+        };
     if (cfg.voice.trim()) {
       input.voice = cfg.voice.trim();
     }
 
     const body = {
-      model: cfg.model.trim(),
+      model,
       input,
     };
 
@@ -216,7 +235,7 @@ export class CloudTtsProvider implements TtsProvider {
       const regionHint =
         res.status === 401 ? '（百炼国内北京区与新加坡国际区 API Key 不通用）' : '';
       throw new Error(
-        `阿里云百炼 TTS 请求失败 (HTTP ${res.status}${regionHint}${errText ? `: ${errText.slice(0, 120)}` : ''})`,
+        `阿里云百炼 TTS 请求失败 (HTTP ${res.status}${regionHint}${errText ? `: ${errText.slice(0, 260)}` : ''})`,
       );
     }
 

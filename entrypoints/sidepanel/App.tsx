@@ -1334,7 +1334,15 @@ export function App() {
                             } else if (val.toLowerCase().includes('kokoro') && !/^(zf_|zm_|af_|am_)/.test(nextVoice)) {
                               nextVoice = 'zf_xiaoxiao';
                             }
+                          } else if (preset.id === 'dashscope-cn' || preset.id === 'dashscope-intl') {
+                            const isAudioSeries = val.toLowerCase().startsWith('qwen-audio-');
+                            if (isAudioSeries && !nextVoice.includes('_v')) {
+                              nextVoice = 'longanlingxin_v3.1';
+                            } else if (!isAudioSeries && nextVoice.includes('_v')) {
+                              nextVoice = 'Cherry';
+                            }
                           }
+                          setCloudTtsTest(null);
                           void patchSettings({
                             cloudTts: { ...settings().cloudTts, model: val, voice: nextVoice },
                           });
@@ -1398,20 +1406,44 @@ export function App() {
                         value={
                           activeCloudTtsPreset().voices.some((v) => v.id === settings().cloudTts.voice)
                             ? settings().cloudTts.voice
-                            : activeCloudTtsPreset().defaultVoice
+                            : CUSTOM_MODEL_SENTINEL
                         }
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          const val = e.currentTarget.value;
                           void patchSettings({
-                            cloudTts: { ...settings().cloudTts, voice: e.currentTarget.value },
-                          })
-                        }
+                            cloudTts: {
+                              ...settings().cloudTts,
+                              voice: val === CUSTOM_MODEL_SENTINEL ? '' : val,
+                            },
+                          });
+                        }}
                         class="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100"
                       >
                         <For each={activeCloudTtsPreset().voices}>
                           {(v) => <option value={v.id}>{v.label}</option>}
                         </For>
+                        <option value={CUSTOM_MODEL_SENTINEL}>自定义音色 ID…</option>
                       </select>
                     </label>
+                    <Show
+                      when={
+                        !activeCloudTtsPreset().voices.some(
+                          (v) => v.id === settings().cloudTts.voice,
+                        )
+                      }
+                    >
+                      <input
+                        type="text"
+                        placeholder="输入百炼/平台音色 ID（如 longanlingxin_v3.1）"
+                        value={settings().cloudTts.voice}
+                        onInput={(e) =>
+                          void patchSettings({
+                            cloudTts: { ...settings().cloudTts, voice: e.currentTarget.value },
+                          })
+                        }
+                        class="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-1.5 font-mono text-[11px] text-zinc-100"
+                      />
+                    </Show>
                   </Show>
 
                   <div class="space-y-1.5 pt-0.5">

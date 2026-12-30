@@ -75,6 +75,28 @@ describe('CloudTtsProvider', () => {
       expect(inlineRes.mimeType).toBe('audio/wav');
       expect(inlineRes.buffer.byteLength).toBe(audioBytes.byteLength);
     }
+
+    // `qwen-audio-*` family automatically routes to `/api/v1/services/audio/tts/SpeechSynthesizer`.
+    const audioSeriesFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      expect(String(input)).toBe(
+        'https://dashscope.aliyuncs.com/api/v1/services/audio/tts/SpeechSynthesizer',
+      );
+      const body = JSON.parse(String(init?.body));
+      expect(body.model).toBe('qwen-audio-4-tts');
+      expect(body.input.voice).toBe('longanlingxin_v3.1');
+      expect(body.input.format).toBe('mp3');
+      return new Response(audioBytes, { status: 200, headers: { 'Content-Type': 'audio/mpeg' } });
+    }) as unknown as typeof fetch;
+
+    const audioSeriesProvider = new CloudTtsProvider(
+      () => ({ ...cfg, model: 'qwen-audio-4-tts', voice: 'longanlingxin_v3.1' }),
+      audioSeriesFetch,
+    );
+    const audioSeriesRes = await audioSeriesProvider.synthesize(zhChunk, {
+      rate: 1.0,
+      signal: new AbortController().signal,
+    });
+    expect(audioSeriesRes.kind).toBe('encoded');
   });
 
   it('auto-prefixes SiliconFlow system voices with `${model}:${voice}` on OpenAI /audio/speech', async () => {
