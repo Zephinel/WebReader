@@ -2,10 +2,30 @@
   "name": "webreader",
   "version": "0.1.0",
   "private": true,
+  "type": "module",
   "scripts": {
+    "dev": "wxt",
+    "build": "wxt build",
+    "zip": "wxt zip",
+    "postinstall": "wxt prepare",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
     "check": "docaxioms check"
   },
   "devDependencies": {
-    "docaxioms": "^0.1.0-alpha.7"
+    "@solidjs/vite-plugin": "^3.0.1",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/chrome": "^0.3.10",
+    "docaxioms": "^0.1.0-alpha.7",
+    "happy-dom": "^21.0.4",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2",
+    "wxt": "^0.21.5"
+  },
+  "dependencies": {
+    "@solidjs/web": "^2.0.6",
+    "defuddle": "^0.19.13",
+    "solid-js": "^2.0.6"
   }
 }

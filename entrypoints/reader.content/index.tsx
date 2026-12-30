@@ -1,0 +1,214 @@
+import { createSignal } from 'solid-js';
+import { render } from '@solidjs/web';
+import { BLOCK_ATTR, extractReadableDocument } from '../../src/extractor/dom-extractor';
+import { DEFAULT_SETTINGS } from '../../src/shared/storage';
+import type { PlaybackSnapshot, RuntimeMessage } from '../../src/shared/types';
+import { FloatingPlayer } from '../../src/ui/FloatingPlayer';
+import './style.css';
+
+const HOST_STYLE_ID = 'webreader-highlight-styles';
+const RATES = [0.85, 1.0, 1.25, 1.5, 1.75];
+
+const EMPTY_SNAPSHOT: PlaybackSnapshot = {
+  tabId: null,
+  status: 'idle',
+  document: null,
+  chunks: [],
+  currentChunkIndex: 0,
+  currentBlockId: null,
+  activeEngine: null,
+  skippedBlockIds: [],
+  errorMessage: null,
+  noticeMessage: null,
+};
+
+function ensureHighlightStyles(): void {
+  if (document.getElementById(HOST_STYLE_ID)) return;
+  const style = document.createElement('style');
+  style.id = HOST_STYLE_ID;
+  style.textContent = `
+    [${BLOCK_ATTR}].webreader-readable {
+      cursor: pointer;
+      transition: background-color 140ms ease, box-shadow 140ms ease;
+    }
+    [${BLOCK_ATTR}].webreader-readable:hover {
+      background-color: rgba(245, 158, 11, 0.08);
+    }
+    [${BLOCK_ATTR}].webreader-active {
+      background-color: rgba(245, 158, 11, 0.16) !important;
+      box-shadow: -3px 0 0 0 #f59e0b;
+      border-radius: 4px;
+    }
+  `;
+  document.head.appendChild(style);
+}
+
+export default defineContentScript({
+  registration: 'runtime',
+  cssInjectionMode: 'ui',
+
+  async main(ctx) {
+    ensureHighlightStyles();
+
+    const [snapshot, setSnapshot] = createSignal<PlaybackSnapshot>(EMPTY_SNAPSHOT);
+    const [rate, setRate] = createSignal<number>(DEFAULT_SETTINGS.playbackRate);
+    const [visible, setVisible] = createSignal<boolean>(false);
+
+    let lastHighlightedEl: Element | null = null;
+    let userScrolledAt = 0;
+
+    const onUserScroll = () => {
+      userScrolledAt = Date.now();
+    };
+    window.addEventListener('wheel', onUserScroll, { passive: true });
+
+    const clearHighlights = () => {
+      if (lastHighlightedEl) {
+        lastHighlightedEl.classList.remove('webreader-active');
+        lastHighlightedEl = null;
+      }
+      document.querySelectorAll('.webreader-readable').forEach((el) => {
+        el.classList.remove('webreader-readable');
+      });
+    };
+
+    const markExtractedBlocks = (blockIds: string[]) => {
+      clearHighlights();
+      for (const id of blockIds) {
+        const el = document.querySelector(`[${BLOCK_ATTR}="${CSS.escape(id)}"]`);
+        if (el) el.classList.add('webreader-readable');
+      }
+    };
+
+    const highlightBlock = (blockId: string | null) => {
+      if (lastHighlightedEl) {
+        lastHighlightedEl.classList.remove('webreader-active');
+        lastHighlightedEl = null;
+      }
+      if (!blockId) return;
+      const target = document.querySelector(`[${BLOCK_ATTR}="${CSS.escape(blockId)}"]`);
+      if (!target) return;
+      target.classList.add('webreader-active');
+      lastHighlightedEl = target;
+
+      // Respect recent manual wheel scrolling so we never fight the user's scroll.
+      if (Date.now() - userScrolledAt > 4_000) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    };
+
+    const onDocumentClick = (event: MouseEvent) => {
+      if (!visible()) return;
+      const target = event.target as Element | null;
+      const blockEl = target?.closest?.(`[${BLOCK_ATTR}].webreader-readable`);
+      if (!blockEl) return;
+      // Don't hijack link clicks inside paragraphs.
+      if (target?.closest?.('a, button, input, textarea, select')) return;
+
+      const blockId = blockEl.getAttribute(BLOCK_ATTR);
+      if (blockId) {
+        chrome.runtime.sendMessage({ type: 'JUMP_TO_BLOCK', blockId } satisfies RuntimeMessage).catch(() => {});
+      }
+    };
+    document.addEventListener('click', onDocumentClick);
+
+    const ui = await createShadowRootUi(ctx, {
+      name: 'webreader-floating-player',
+      position: 'overlay',
+      anchor: 'body',
+      onMount(container) {
+        const mountNode = document.createElement('div');
+        container.append(mountNode);
+
+        return render(
+          () => (
+            <div style={{ display: visible() ? 'block' : 'none' }}>
+              <FloatingPlayer
+                snapshot={snapshot()}
+                rate={rate()}
+                onPlayPause={() => {
+                  const status = snapshot().status;
+                  if (status === 'playing' || status === 'loading') {
+                    chrome.runtime.sendMessage({ type: 'PAUSE_READING' } satisfies RuntimeMessage).catch(() => {});
+                  } else if (status === 'paused') {
+                    chrome.runtime.sendMessage({ type: 'RESUME_READING' } satisfies RuntimeMessage).catch(() => {});
+                  } else {
+                    chrome.runtime.sendMessage({ type: 'START_READING' } satisfies RuntimeMessage).catch(() => {});
+                  }
+                }}
+                onStep={(delta) => {
+                  chrome.runtime.sendMessage({ type: 'STEP_PARAGRAPH', delta } satisfies RuntimeMessage).catch(() => {});
+                }}
+                onCycleRate={() => {
+                  const idx = RATES.indexOf(rate());
+                  const nextRate = RATES[(idx + 1) % RATES.length] ?? 1.0;
+                  setRate(nextRate);
+                  chrome.runtime
+                    .sendMessage({ type: 'SET_PLAYBACK_RATE', rate: nextRate } satisfies RuntimeMessage)
+                    .catch(() => {});
+                }}
+                onOpenSidePanel={() => {
+                  chrome.runtime.sendMessage({ type: 'OPEN_SIDEPANEL' } satisfies RuntimeMessage).catch(() => {});
+                }}
+                onClose={() => {
+                  setVisible(false);
+                  clearHighlights();
+                  chrome.runtime.sendMessage({ type: 'STOP_READING' } satisfies RuntimeMessage).catch(() => {});
+                }}
+              />
+            </div>
+          ),
+          mountNode,
+        );
+      },
+      onRemove(dispose) {
+        dispose?.();
+      },
+    });
+    ui.mount();
+
+    const onMessage = (
+      message: RuntimeMessage | { type: 'PING_READER' },
+      _sender: chrome.runtime.MessageSender,
+      sendResponse: (response?: unknown) => void,
+    ) => {
+      if (message.type === 'PING_READER') {
+        sendResponse({ ok: true });
+        return false;
+      }
+
+      if (message.type === 'EXTRACT_PAGE') {
+        try {
+          const doc = extractReadableDocument(document, window.location.href);
+          markExtractedBlocks(doc.blocks.map((b) => b.id));
+          setVisible(true);
+          sendResponse({ ok: true, document: doc });
+        } catch (err) {
+          sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) });
+        }
+        return false;
+      }
+
+      if (message.type === 'STATE_UPDATED') {
+        setSnapshot(message.snapshot);
+        if (message.snapshot.status !== 'idle') {
+          setVisible(true);
+        }
+        highlightBlock(message.snapshot.currentBlockId);
+        return false;
+      }
+
+      return false;
+    };
+
+    chrome.runtime.onMessage.addListener(onMessage);
+
+    ctx.onInvalidated(() => {
+      chrome.runtime.onMessage.removeListener(onMessage);
+      window.removeEventListener('wheel', onUserScroll);
+      document.removeEventListener('click', onDocumentClick);
+      clearHighlights();
+      ui.remove();
+    });
+  },
+});

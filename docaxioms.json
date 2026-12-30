@@ -16,7 +16,10 @@
     "docs/README.md"
   ],
   "reachable": "(^|/)docs/",
-  "codeExtensions": [],
+  "codeExtensions": [
+    ".ts",
+    ".tsx"
+  ],
   "commands": [
     {
       "prefix": "npm run",
@@ -25,7 +28,10 @@
     }
   ],
   "pathPrefixes": [
-    "docs/"
+    "docs/",
+    "entrypoints/",
+    "src/",
+    "tests/"
   ],
   "decisions": {
     "file": "docs/decisions.md",
@@ -62,6 +68,30 @@
       "CLAUDE.md"
     ]
   },
+  "codeToDocs": [
+    {
+      "code": [
+        "src/extractor/**",
+        "src/tts/**",
+        "src/shared/**",
+        "entrypoints/background.ts",
+        "entrypoints/offscreen/**"
+      ],
+      "docs": [
+        "docs/architecture.md"
+      ]
+    },
+    {
+      "code": [
+        "src/ui/**",
+        "entrypoints/reader.content/**",
+        "entrypoints/sidepanel/**"
+      ],
+      "docs": [
+        "docs/product.md"
+      ]
+    }
+  ],
   "autonomy": "balanced",
   "init": {
     "docs": "docs"

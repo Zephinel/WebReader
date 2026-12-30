@@ -1,49 +1,47 @@
 # WebReader Architecture
 
-Kind: Norm (decided architecture, D-3 and D-4) and planned design. Implementation status: design phase; no extension code is built yet.
+Kind: Norm (decided architecture, D-3, D-4, D-6) and Description of implemented Phase 0–1 modules. Phase 2 built-in WASM/WebGPU providers and Phase 3 LLM refinement remain planned.
 
 ## Content extraction pipeline
 
 WebReader uses a **two-stage hybrid extraction pipeline** followed by speech preprocessing (D-3):
 
-1. **Layer 1 — Default local heuristic extraction (`Defuddle`):**
-   - Runs locally in the active tab's Content Script in under ~50 ms with zero token cost and zero network traffic.
-   - Strips ads, navigation bars, sidebars, footers, cookie banners, and boilerplate while preserving structural blocks (headings, paragraphs, lists, quotes, code blocks) and binding each block to a stable `blockId` pointing to the original DOM element for live highlight sync.
-2. **Layer 2 — Optional LLM refinement & speech rewriting:**
+1. **Layer 1 — Default local heuristic extraction (`src/extractor/dom-extractor.ts`, implemented):**
+   - Uses `Defuddle` in the active tab's Content Script while stamping live DOM blocks with `data-webreader-block` (`blockId`) so extracted paragraphs remain anchored for live highlight and click-to-jump. Falls back to semantic live-DOM extraction if `Defuddle` returns empty content.
+2. **Layer 2 — Optional LLM refinement & speech rewriting (planned, Phase 3):**
    - User-toggleable pass for complex pages where DOM heuristics miss inline promotions, noisy forum threads, or un-speakable layouts, or when the user wants a condensed/spoken-style pass.
    - Pluggable LLM provider interface supporting:
      - **Chrome Built-in AI** (Gemini Nano `Prompt API`, zero setup, chunked to fit its ~2K–4K token context window);
      - **Local OpenAI-compatible server** (Ollama / LM Studio on `localhost`);
      - **Remote OpenAI-compatible API** (user-supplied endpoint and API key).
    - Returns structured block filtering (`keep` / `skip` / optional spoken rewrite per `blockId`) so DOM paragraph anchors stay intact.
-3. **Speech preprocessor & streaming sentence chunker:**
-   - Cleans raw URLs, footnote noise, and configurable code-block/table handling (skip, summarize placeholder, or read).
-   - Splits each kept block into short sentences tagged with `{ blockId, sentenceIndex, text, lang }` (`zh`, `en`, or `mixed`) so synthesis begins on sentence 1 immediately instead of waiting for the full article.
+3. **Speech preprocessor & streaming sentence chunker (`src/extractor/speech-preprocessor.ts`, implemented):**
+   - Strips bare URLs and citation brackets, applies configurable code-block handling (`skip`, `placeholder`, or `read`), splits text into short streaming sentences (up to 120 chars), and tags each chunk with `{ blockId, sentenceIndex, text, lang }` (`zh`, `en`, or `mixed`).
 
 ## TTS provider architecture
 
 WebReader defines a unified `TtsProvider` contract so speech engines can be routed automatically or switched manually without changing the playback or UI layers (D-4):
 
-- **Core interface:** `id`, `label`, `isReady()`, `prepare(onProgress)`, `listVoices()`, `synthesize(chunk, opts) -> PcmAudio`, `dispose()`.
+- **Core interface (`src/tts/provider.ts`, implemented):** `TtsProvider` supports decoded audio synthesis (`mode: 'audio'`) and native direct playback (`mode: 'direct'`), orchestrated by `TtsRouter` and `StreamingAudioQueue` (`src/tts/audio-queue.ts`, prefetch depth 2).
 - **Three-tier engine stack (D-4):**
-  1. **Tier 1 — Local Sidecar / Remote OpenAI-compatible `/v1/audio/speech`:**
+  1. **Tier 1 — Local Sidecar / Remote OpenAI-compatible `/v1/audio/speech` (`src/tts/openai-sidecar-provider.ts`, implemented):**
      - Primary high-fidelity path for users running local open-weight models (such as Apple Silicon MLX `Qwen3-TTS-0.6B`, `OmniVoice`, `VoxCPM2`, or `IndexTTS-2.5`) or a remote OpenAI-compatible TTS endpoint.
-     - Automatically health-checked when selected; falls back cleanly if the local server is offline.
-  2. **Tier 2 — Built-in browser on-device engines (dual-engine routing):**
+     - Automatically health-checked when selected; falls back cleanly to Web Speech if unreachable.
+  2. **Tier 2 — Built-in browser on-device engines (planned, Phase 2; routing hooks already wired in `TtsRouter`):**
      - **`mili-tts` (WASM + GGUF):** ~5.1 MB Q8_0 voice + ~2.0 MB `mili-yomi-zh` polyphone/prosody frontend (~72 MiB WASM memory, ~30× real-time single-threaded). Used for instant Mandarin Chinese cold start (`lang === 'zh'`).
      - **`Kokoro-82M-v1.1-zh` (ONNX Runtime Web, WebGPU with WASM fallback):** Handles English, mixed Chinese–English chunks (`lang === 'en' | 'mixed'`), and higher-fidelity bilingual voices.
      - Weights are never packaged into the extension bundle; they download on demand with progress reporting and persist in OPFS / Cache API.
-  3. **Tier 3 — Web Speech API fallback:**
+  3. **Tier 3 — Web Speech API fallback (`src/tts/web-speech-provider.ts`, implemented):**
      - Zero-download browser fallback used while on-device weights are downloading, if a local Sidecar is unreachable, or on devices lacking WebGPU/WASM headroom.
 
 ## Extension runtime topology (MV3)
 
 Chromium Manifest V3 enforces strict separation of responsibilities across four execution contexts:
 
-- **Content Script (per active tab):** Runs `Defuddle`, tags readable DOM blocks with `blockId`, renders the Shadow DOM Floating Mini Player, highlights the active paragraph, and forwards user click-to-jump events.
-- **Background Service Worker:** Owns session state coordination, handles toolbar icon clicks (`chrome.action.onClicked`), manages Offscreen Document and Side Panel lifecycles, and brokers typed messages between Content Script, Offscreen Document, and Side Panel.
-- **Offscreen Document (`chrome.offscreen`, reasons `AUDIO_PLAYBACK` and `WORKERS`) + Web Worker:** Runs WASM/WebGPU TTS inference (`mili-tts` and `Kokoro-82M-v1.1-zh`), fetches Sidecar `/v1/audio/speech` audio, maintains a double-buffered sentence queue (synthesizing sentence `N+1` while playing sentence `N` via Web Audio API), and emits playback state events.
-- **Side Panel:** Displays the cleaned article transcript synchronized to the active `blockId` / `sentenceIndex`, exposes AI filter controls, provider/voice selection, Sidecar endpoint configuration, and OPFS weight cache management.
+- **Content Script (`entrypoints/reader.content/index.tsx`):** Runtime-injected via `activeTab` + `scripting`; runs `Defuddle`, tags readable DOM blocks with `blockId`, renders the Shadow DOM Floating Mini Player (`src/ui/FloatingPlayer.tsx`), highlights the active paragraph, and forwards click-to-jump events.
+- **Background Service Worker (`entrypoints/background.ts`):** Owns per-tab session state, handles toolbar icon clicks (`chrome.action.onClicked`), manages Offscreen Document and Side Panel lifecycles, and brokers typed messages (`src/shared/types.ts`).
+- **Offscreen Document (`entrypoints/offscreen/main.ts`, reasons `AUDIO_PLAYBACK` and `WORKERS`):** Runs `TtsRouter` and `StreamingAudioQueue`, fetches Sidecar `/v1/audio/speech` audio, plays decoded audio via Web Audio API (or Web Speech fallback), and emits progress events. Phase 2 will add Web Worker WASM/WebGPU execution for `mili-tts` and `Kokoro-82M-v1.1-zh`.
+- **Side Panel (`entrypoints/sidepanel/App.tsx`):** Displays the cleaned article transcript synchronized to the active `blockId`, per-paragraph skip toggles, provider/Sidecar configuration (`src/shared/storage.ts`), and reading preferences.
 
 ## Key MV3 constraints to enforce
 
