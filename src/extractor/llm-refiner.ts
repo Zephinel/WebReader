@@ -44,12 +44,17 @@ interface ChromeLanguageModelApi {
   create(opts?: {
     systemPrompt?: string;
     initialPrompts?: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>;
+    expectedOutputs?: Array<{ type: 'text'; languages: string[] }>;
     temperature?: number;
     topK?: number;
     signal?: AbortSignal;
     monitor?: (monitor: ChromeAiDownloadMonitor) => void;
   }): Promise<ChromeLanguageModelSession>;
 }
+
+const CHROME_AI_OUTPUT_OPTS = {
+  expectedOutputs: [{ type: 'text' as const, languages: ['en'] }],
+};
 
 function getChromeAiApi(): { api: ChromeLanguageModelApi; isModern: boolean } | null {
   const g = globalThis as unknown as {
@@ -61,9 +66,12 @@ function getChromeAiApi(): { api: ChromeLanguageModelApi; isModern: boolean } | 
   return null;
 }
 
-async function queryChromeAiAvailability(api: ChromeLanguageModelApi): Promise<string> {
+async function queryChromeAiAvailability(
+  api: ChromeLanguageModelApi,
+  isModern: boolean,
+): Promise<string> {
   if (api.availability) {
-    return api.availability();
+    return isModern ? api.availability(CHROME_AI_OUTPUT_OPTS) : api.availability();
   }
   const cap = await api.capabilities?.();
   return cap?.available ?? 'unavailable';
@@ -268,6 +276,7 @@ export async function downloadChromeAiModel(
   try {
     const createOpts = handle.isModern
       ? {
+          ...CHROME_AI_OUTPUT_OPTS,
           temperature: 0.1,
           topK: 3,
           monitor(m: ChromeAiDownloadMonitor) {
@@ -319,7 +328,7 @@ async function createChromeAiSession(
     throw new Error('当前 Chrome 未启用内置 AI (Prompt API)，请改用本机 Ollama 或远程 API');
   }
 
-  const avail = await queryChromeAiAvailability(handle.api);
+  const avail = await queryChromeAiAvailability(handle.api, handle.isModern);
   if (avail === 'no' || avail === 'unavailable') {
     throw new Error('Chrome 内置 AI (Gemini Nano) 在当前设备不可用，请切换本机 Ollama 或远程 API');
   }
@@ -343,6 +352,7 @@ async function createChromeAiSession(
 
   if (handle.isModern) {
     return handle.api.create({
+      ...CHROME_AI_OUTPUT_OPTS,
       initialPrompts: [{ role: 'system', content: systemPrompt }],
       temperature: 0.1,
       topK: 3,
@@ -467,7 +477,7 @@ export async function testLlmConnection(
       };
     }
     try {
-      const avail = await queryChromeAiAvailability(handle.api);
+      const avail = await queryChromeAiAvailability(handle.api, handle.isModern);
       if (avail === 'available' || avail === 'readily') {
         return {
           ok: true,
