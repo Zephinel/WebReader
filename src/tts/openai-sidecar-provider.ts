@@ -22,7 +22,7 @@ export async function testSidecarConnection(
 
   const startedAt = Date.now();
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 3500);
+  const timer = setTimeout(() => controller.abort(), 1500);
 
   try {
     const headers: Record<string, string> = {};

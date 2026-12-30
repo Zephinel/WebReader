@@ -4,9 +4,10 @@ export const STORAGE_KEY = 'webreader_settings_v1';
 
 /**
  * Fast Apple Silicon M1+ preset using `mlx-audio` + `Kokoro-82M-bf16` (~4-5x real-time on M1).
+ * Enabled by default so `auto` routing seamlessly accelerates whenever the local Sidecar is running.
  */
 export const MLX_KOKORO_SIDECAR_PRESET: SidecarConfig = {
-  enabled: false,
+  enabled: true,
   baseUrl: 'http://127.0.0.1:8000/v1',
   model: 'mlx-community/Kokoro-82M-bf16',
   voice: 'zf_xiaoxiao',
@@ -18,7 +19,7 @@ export const MLX_KOKORO_SIDECAR_PRESET: SidecarConfig = {
  * `Qwen3-TTS-0.6B` over an OpenAI-compatible `/v1/audio/speech` endpoint (D-6).
  */
 export const MLX_QWEN3_SIDECAR_PRESET: SidecarConfig = {
-  enabled: false,
+  enabled: true,
   baseUrl: 'http://127.0.0.1:8000/v1',
   model: 'mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-8bit',
   voice: 'Vivian',
@@ -40,6 +41,14 @@ export const DEFAULT_SETTINGS: WebReaderSettings = {
   localModels: { ...DEFAULT_LOCAL_MODELS },
 };
 
+export function createRecommendedSettings(): WebReaderSettings {
+  return {
+    ...DEFAULT_SETTINGS,
+    sidecar: { ...MLX_KOKORO_SIDECAR_PRESET },
+    localModels: { ...DEFAULT_LOCAL_MODELS },
+  };
+}
+
 export function mergeSettings(
   current: WebReaderSettings,
   patch: Partial<WebReaderSettings>,
@@ -58,20 +67,12 @@ export function mergeSettings(
 
 export async function loadSettings(): Promise<WebReaderSettings> {
   if (typeof chrome === 'undefined' || !chrome.storage?.local) {
-    return {
-      ...DEFAULT_SETTINGS,
-      sidecar: { ...DEFAULT_SETTINGS.sidecar },
-      localModels: { ...DEFAULT_SETTINGS.localModels },
-    };
+    return createRecommendedSettings();
   }
   const result = await chrome.storage.local.get(STORAGE_KEY);
   const stored = result[STORAGE_KEY] as Partial<WebReaderSettings> | undefined;
   if (!stored) {
-    return {
-      ...DEFAULT_SETTINGS,
-      sidecar: { ...DEFAULT_SETTINGS.sidecar },
-      localModels: { ...DEFAULT_SETTINGS.localModels },
-    };
+    return createRecommendedSettings();
   }
   return mergeSettings(DEFAULT_SETTINGS, stored);
 }

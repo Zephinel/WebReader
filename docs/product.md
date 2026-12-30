@@ -16,12 +16,12 @@ WebReader combines a lightweight in-page player with an expandable Side Panel (D
 1. **Toolbar icon click (implemented in `entrypoints/reader.content/index.tsx` and `src/ui/FloatingPlayer.tsx`):** Extracts meaningful page content, highlights the active paragraph directly on the page, and shows a compact **Floating Mini Player** (isolated in Shadow DOM so page styles never break it).
    - Core controls: play/pause, previous/next paragraph, playback rate, active TTS engine badge (`Sidecar`, `mili-tts`, `Kokoro`, `Web Speech`), and an expand button.
    - Direct navigation: clicking any extracted paragraph on the page jumps playback to that paragraph.
-2. **Expandable Chrome Side Panel (implemented in `entrypoints/sidepanel/App.tsx`):** Clicking the expand button (or opening the Side Panel) displays:
-   - The cleaned, ad-free article text synchronized with active paragraph playback and per-paragraph skip toggles;
-   - TTS engine router (`auto`, `mili-tts`, `kokoro`, `sidecar`, `web-speech`);
-   - **On-device offline model manager:** download status, live progress bars, voice pickers, WebGPU/WASM backend selector, cached size readouts, and one-click cache clearing for `mili-tts` (~7 MB Mandarin) and `Kokoro-82M-v1.1-zh` (~121 MB WASM Q8 / ~324 MB WebGPU FP32 bilingual);
-   - Local Sidecar configuration with one-click Apple Silicon `mlx-audio` presets (`Kokoro-82M-bf16` fast M1 preset and `Qwen3-TTS-0.6B` high-expressiveness preset) and connectivity test;
-   - Reading preferences (playback rate and code-block policy). Planned for Phase 3: optional LLM content refinement controls.
+2. **Expandable Chrome Side Panel (implemented in `entrypoints/sidepanel/App.tsx`):** Clicking the expand button (or opening the Side Panel) displays two tabs — **正文** (cleaned, ad-free article synced to active paragraph playback with per-paragraph skip toggles) and **设置**:
+   - **Minimal primary settings screen (zero-config optimal default):**
+     - **Voice mode cards** (default **智能自动**: auto-uses local Sidecar `mlx-audio` + `Kokoro-82M` when online, otherwise routes to on-device `mili-tts` for Mandarin / `Kokoro-82M-v1.1-zh` for mixed zh-en, falling back silently to Web Speech while uncached, with one-click 7 MB Mandarin download prompt; plus explicit **浏览器离线·中文极速**, **浏览器离线·中英双语**, and **本机 Mac 加速** cards with inline download progress and live status badges);
+     - **Context-sensitive voice / preset selector** (shows only the relevant voice or Sidecar preset for the selected mode);
+     - **Playback rate slider** with quick presets (`1.0×` / `1.25×` / `1.5×` / `1.75×`).
+   - **Collapsible 「高级设置与缓存」 drawer (collapsed by default):** one-click reset to recommended defaults, Web Speech-only toggle, code-block policy, per-model cache size and clear controls (`mili-tts` ~7 MB, `Kokoro-82M-v1.1-zh` ~121 MB WASM Q8 / ~324 MB WebGPU FP32), Kokoro WebGPU/WASM backend selector, and custom Sidecar endpoint / API key / connectivity test. Planned for Phase 3: optional LLM content refinement controls.
 
 ## Privacy and data boundaries
 

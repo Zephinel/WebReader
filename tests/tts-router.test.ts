@@ -65,9 +65,16 @@ describe('TtsRouter and OpenAiSidecarProvider', () => {
       makeStubProvider('sidecar', false),
       makeStubProvider('web-speech', true),
     ]);
-    const offlineDecision = await offlineRouter.resolve(zhChunk, settings);
-    expect(offlineDecision.provider.id).toBe('web-speech');
-    expect(offlineDecision.noticeMessage).toContain('Sidecar');
+    const offlineAutoDecision = await offlineRouter.resolve(zhChunk, settings);
+    expect(offlineAutoDecision.provider.id).toBe('web-speech');
+    expect(offlineAutoDecision.noticeMessage).toBeNull();
+
+    const offlineExplicitDecision = await offlineRouter.resolve(zhChunk, {
+      ...settings,
+      routingMode: 'sidecar',
+    });
+    expect(offlineExplicitDecision.provider.id).toBe('web-speech');
+    expect(offlineExplicitDecision.noticeMessage).toContain('Sidecar');
   });
 
   it('routes Mandarin to mili-tts, English and mixed to kokoro, and never sends pure English to mili-tts', async () => {

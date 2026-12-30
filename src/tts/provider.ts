@@ -103,7 +103,10 @@ export class TtsRouter {
 
       return {
         provider: fallback,
-        noticeMessage: `${settings.routingMode} 未就绪，已自动降级到系统 Web Speech 朗读。`,
+        noticeMessage:
+          settings.routingMode === 'sidecar'
+            ? '本机 Sidecar 未连接，已自动降级到系统 Web Speech 朗读。'
+            : `${settings.routingMode} 未就绪，已自动降级到系统 Web Speech 朗读。`,
       };
     }
 
@@ -133,10 +136,7 @@ export class TtsRouter {
       }
     }
 
-    // Tier 3: Zero-download Web Speech API fallback
-    const notice = settings.sidecar.enabled
-      ? '本机 Sidecar 未连接，已自动降级到系统 Web Speech 朗读。'
-      : null;
-    return { provider: fallback, noticeMessage: notice };
+    // Tier 3: Zero-download Web Speech API fallback (silent in auto mode so users without a Sidecar aren't nagged).
+    return { provider: fallback, noticeMessage: null };
   }
 }

@@ -1,5 +1,6 @@
 import { createSignal, For, onSettled, Show } from 'solid-js';
 import {
+  createRecommendedSettings,
   DEFAULT_SETTINGS,
   MLX_KOKORO_SIDECAR_PRESET,
   MLX_QWEN3_SIDECAR_PRESET,
@@ -8,7 +9,6 @@ import type {
   CodeBlockPolicy,
   KokoroDevicePreference,
   LocalModelId,
-  LocalModelStatus,
   LocalModelStatusMap,
   MiliVoiceId,
   PlaybackSnapshot,
@@ -57,21 +57,18 @@ const INITIAL_MODEL_STATUSES: LocalModelStatusMap = {
   },
 };
 
-function statusLabel(model: LocalModelStatus): string {
-  switch (model.status) {
-    case 'ready':
-      return `已就绪 · ${formatBytes(model.cachedBytes)}`;
-    case 'downloading':
-      return `下载中 ${Math.round(model.progress * 100)}%`;
-    case 'error':
-      return '下载失败';
-    default:
-      return `未下载（约 ${formatBytes(model.estimatedBytes)}）`;
-  }
-}
+const QUICK_RATES = [1.0, 1.25, 1.5, 1.75] as const;
+
+const ENGINE_DISPLAY: Record<string, string> = {
+  sidecar: '本机加速',
+  'mili-tts': '端侧中文',
+  kokoro: '端侧双语',
+  'web-speech': '系统语音',
+};
 
 export function App() {
   const [tab, setTab] = createSignal<'reader' | 'settings'>('reader');
+  const [showAdvanced, setShowAdvanced] = createSignal(false);
   const [snapshot, setSnapshot] = createSignal<PlaybackSnapshot>(EMPTY_SNAPSHOT);
   const [settings, setSettings] = createSignal<WebReaderSettings>(DEFAULT_SETTINGS);
   const [modelStatuses, setModelStatuses] = createSignal<LocalModelStatusMap>(INITIAL_MODEL_STATUSES);
@@ -87,12 +84,32 @@ export function App() {
       .catch(() => {});
   };
 
+  const probeSidecar = (cfg = settings().sidecar) => {
+    if (!cfg.baseUrl.trim()) {
+      setSidecarTest(null);
+      return;
+    }
+    setTestingSidecar(true);
+    void chrome.runtime
+      .sendMessage({ type: 'TEST_SIDECAR', config: cfg } satisfies RuntimeMessage)
+      .then((res: SidecarHealthResult | undefined) => {
+        if (res) setSidecarTest(res);
+      })
+      .catch(() => {})
+      .finally(() => setTestingSidecar(false));
+  };
+
   onSettled(() => {
     void chrome.runtime
       .sendMessage({ type: 'GET_STATE' } satisfies RuntimeMessage)
       .then((res: { snapshot?: PlaybackSnapshot; settings?: WebReaderSettings } | undefined) => {
         if (res?.snapshot) setSnapshot(res.snapshot);
-        if (res?.settings) setSettings(res.settings);
+        if (res?.settings) {
+          setSettings(res.settings);
+          if (res.settings.sidecar.enabled) {
+            probeSidecar(res.settings.sidecar);
+          }
+        }
       })
       .catch(() => {});
 
@@ -111,6 +128,16 @@ export function App() {
 
   const isPlaying = () => snapshot().status === 'playing' || snapshot().status === 'loading';
   const skippedSet = () => new Set(snapshot().skippedBlockIds);
+  const miliStatus = () => modelStatuses()['mili-tts'];
+  const kokoroStatus = () => modelStatuses().kokoro;
+  const sidecarOnline = () => Boolean(sidecarTest()?.ok);
+  const totalCachedBytes = () => miliStatus().cachedBytes + kokoroStatus().cachedBytes;
+
+  const autoSummaryBadge = () => {
+    if (settings().sidecar.enabled && sidecarOnline()) return '本机在线';
+    if (miliStatus().status === 'ready' || kokoroStatus().status === 'ready') return '离线已就绪';
+    return '系统语音';
+  };
 
   const patchSettings = async (patch: Partial<WebReaderSettings>) => {
     const res = (await chrome.runtime.sendMessage({
@@ -120,18 +147,21 @@ export function App() {
     if (res?.settings) setSettings(res.settings);
   };
 
-  const runSidecarTest = async () => {
-    setTestingSidecar(true);
-    setSidecarTest(null);
-    try {
-      const res = (await chrome.runtime.sendMessage({
-        type: 'TEST_SIDECAR',
-        config: settings().sidecar,
-      } satisfies RuntimeMessage)) as SidecarHealthResult;
-      setSidecarTest(res);
-    } finally {
-      setTestingSidecar(false);
+  const selectRoutingMode = (mode: TtsRoutingMode) => {
+    if (mode === 'sidecar') {
+      const nextSidecar = { ...settings().sidecar, enabled: true };
+      void patchSettings({ routingMode: 'sidecar', sidecar: nextSidecar });
+      probeSidecar(nextSidecar);
+      return;
     }
+    void patchSettings({ routingMode: mode });
+  };
+
+  const setPlaybackRate = (rate: number) => {
+    void patchSettings({ playbackRate: rate });
+    chrome.runtime
+      .sendMessage({ type: 'SET_PLAYBACK_RATE', rate } satisfies RuntimeMessage)
+      .catch(() => {});
   };
 
   const triggerModelDownload = async (modelId: LocalModelId) => {
@@ -157,17 +187,28 @@ export function App() {
     if (res?.statuses) setModelStatuses(res.statuses);
   };
 
-  const miliStatus = () => modelStatuses()['mili-tts'];
-  const kokoroStatus = () => modelStatuses().kokoro;
+  const resetToRecommended = () => {
+    const recommended = createRecommendedSettings();
+    void patchSettings(recommended).then(() => {
+      refreshModelStatuses();
+      probeSidecar(recommended.sidecar);
+    });
+  };
+
+  const activeSidecarPreset = () =>
+    settings().sidecar.model.toLowerCase().includes('qwen3') ? 'qwen3' : 'kokoro';
+
+  const activeEngineLabel = () => {
+    const engine = snapshot().activeEngine;
+    return engine ? `当前：${ENGINE_DISPLAY[engine] ?? engine}` : '点击工具栏图标提取并朗读当前网页';
+  };
 
   return (
     <div class="flex h-screen flex-col bg-zinc-950 text-zinc-100">
       <header class="flex items-center justify-between border-b border-zinc-800 px-4 py-3">
         <div>
           <h1 class="text-sm font-semibold tracking-tight text-white">WebReader</h1>
-          <p class="text-[11px] text-zinc-400">
-            {snapshot().activeEngine ? `当前引擎：${snapshot().activeEngine}` : '点击工具栏图标提取并朗读当前网页'}
-          </p>
+          <p class="text-[11px] text-zinc-400">{activeEngineLabel()}</p>
         </div>
         <div class="flex rounded-lg bg-zinc-900 p-0.5 text-xs">
           <button
@@ -188,6 +229,7 @@ export function App() {
             onClick={() => {
               setTab('settings');
               refreshModelStatuses();
+              if (settings().sidecar.enabled) probeSidecar();
             }}
             class={[
               'rounded-md px-2.5 py-1 transition',
@@ -197,7 +239,7 @@ export function App() {
               },
             ]}
           >
-            引擎与设置
+            设置
           </button>
         </div>
       </header>
@@ -337,82 +379,267 @@ export function App() {
       </Show>
 
       <Show when={tab() === 'settings'}>
-        <main class="flex-1 space-y-5 overflow-y-auto px-4 py-4 text-xs">
-          <section class="space-y-2.5">
-            <h2 class="font-semibold text-zinc-200">语音引擎路由</h2>
-            <select
-              value={settings().routingMode}
-              onChange={(e) => void patchSettings({ routingMode: e.currentTarget.value as TtsRoutingMode })}
-              class="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100"
+        <main class="flex-1 space-y-4 overflow-y-auto px-4 py-4 text-xs">
+          {/* 1. 语音方案 */}
+          <section class="space-y-2">
+            <h2 class="font-semibold text-zinc-200">语音方案</h2>
+
+            {/* 智能自动（默认推荐） */}
+            <div
+              class={[
+                'rounded-xl border p-3 transition',
+                {
+                  'border-amber-500/70 bg-amber-500/8': settings().routingMode === 'auto',
+                  'border-zinc-800 bg-zinc-900/50 hover:border-zinc-700':
+                    settings().routingMode !== 'auto',
+                },
+              ]}
             >
-              <option value="auto">自动路由（本机 Sidecar 优先 → 端侧模型 → Web Speech）</option>
-              <option value="mili-tts">端侧 mili-tts（纯中文极速，~7 MB WASM）</option>
-              <option value="kokoro">端侧 Kokoro-82M-v1.1-zh（中英混排，WebGPU / WASM）</option>
-              <option value="sidecar">仅本机 / 远程 Sidecar（OpenAI /v1/audio/speech）</option>
-              <option value="web-speech">仅系统 Web Speech（零下载兜底）</option>
-            </select>
-          </section>
-
-          <section class="space-y-3 rounded-xl border border-zinc-800 bg-zinc-900/50 p-3">
-            <div>
-              <h2 class="font-semibold text-zinc-200">端侧离线模型（浏览器内运行）</h2>
-              <p class="text-[11px] text-zinc-400">
-                权重首次按需下载并缓存到本地 OPFS / Cache API，无需启动本机 Sidecar。
-              </p>
-            </div>
-
-            {/* mili-tts card */}
-            <div class="space-y-2 rounded-lg border border-zinc-800/90 bg-zinc-950/70 p-2.5">
-              <div class="flex items-start justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => selectRoutingMode('auto')}
+                class="flex w-full items-start justify-between gap-2 text-left"
+              >
                 <div>
                   <div class="flex items-center gap-1.5">
-                    <span class="font-medium text-zinc-100">mili-tts（中文极速）</span>
-                    <span class="rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-400">
-                      WASM SIMD
+                    <span class="font-medium text-white">智能自动</span>
+                    <span class="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
+                      推荐
                     </span>
                   </div>
-                  <p class="mt-0.5 text-[11px] text-zinc-400">{statusLabel(miliStatus())}</p>
+                  <p class="mt-0.5 text-[11px] text-zinc-400">
+                    本机在线优先加速，否则自动用离线语音，未下载时系统语音兜底
+                  </p>
                 </div>
-                <div class="flex shrink-0 items-center gap-1.5">
-                  <button
-                    type="button"
-                    disabled={miliStatus().status === 'downloading'}
-                    onClick={() => void triggerModelDownload('mili-tts')}
-                    class="rounded-md bg-amber-500 px-2.5 py-1 text-[11px] font-medium text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
+                <span class="shrink-0 rounded-full bg-zinc-800 px-2 py-0.5 text-[10px] text-zinc-300">
+                  {autoSummaryBadge()}
+                </span>
+              </button>
+
+              <Show
+                when={
+                  settings().routingMode === 'auto' &&
+                  miliStatus().status !== 'ready' &&
+                  !sidecarOnline()
+                }
+              >
+                <div class="mt-2.5 border-t border-zinc-800/80 pt-2">
+                  <Show
+                    when={miliStatus().status === 'downloading'}
+                    fallback={
+                      <button
+                        type="button"
+                        onClick={() => void triggerModelDownload('mili-tts')}
+                        class="w-full rounded-lg bg-amber-500/15 px-2.5 py-1.5 text-[11px] font-medium text-amber-200 transition hover:bg-amber-500/25"
+                      >
+                        一键下载离线中文语音（仅 7 MB，音质远超系统语音）
+                      </button>
+                    }
                   >
-                    {miliStatus().status === 'ready'
-                      ? '已缓存'
-                      : miliStatus().status === 'downloading'
-                        ? '下载中…'
-                        : '下载 (~7 MB)'}
-                  </button>
-                  <Show when={miliStatus().cachedBytes > 0}>
-                    <button
-                      type="button"
-                      onClick={() => void triggerClearCache('mili-tts')}
-                      class="rounded-md border border-zinc-700 px-2 py-1 text-[11px] text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
-                    >
-                      清除
-                    </button>
+                    <div class="space-y-1">
+                      <div class="flex justify-between text-[11px] text-amber-200">
+                        <span>正在下载离线中文语音…</span>
+                        <span>{Math.round(miliStatus().progress * 100)}%</span>
+                      </div>
+                      <div class="h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
+                        <div
+                          class="h-full bg-amber-500 transition-all"
+                          style={{ width: `${Math.max(5, Math.round(miliStatus().progress * 100))}%` }}
+                        />
+                      </div>
+                    </div>
                   </Show>
                 </div>
-              </div>
+              </Show>
+            </div>
 
+            {/* 端侧中文极速 mili-tts */}
+            <div
+              class={[
+                'rounded-xl border p-3 transition',
+                {
+                  'border-amber-500/70 bg-amber-500/8': settings().routingMode === 'mili-tts',
+                  'border-zinc-800 bg-zinc-900/50 hover:border-zinc-700':
+                    settings().routingMode !== 'mili-tts',
+                },
+              ]}
+            >
+              <div class="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => selectRoutingMode('mili-tts')}
+                  class="flex-1 text-left"
+                >
+                  <div class="font-medium text-zinc-100">浏览器离线 · 中文极速</div>
+                  <p class="mt-0.5 text-[11px] text-zinc-400">mili-tts · 约 7 MB · 秒开流畅</p>
+                </button>
+                <Show
+                  when={miliStatus().status === 'ready'}
+                  fallback={
+                    <button
+                      type="button"
+                      disabled={miliStatus().status === 'downloading'}
+                      onClick={() => void triggerModelDownload('mili-tts')}
+                      class="shrink-0 rounded-md bg-zinc-800 px-2.5 py-1 text-[11px] font-medium text-zinc-100 hover:bg-zinc-700 disabled:opacity-50"
+                    >
+                      {miliStatus().status === 'downloading'
+                        ? `${Math.round(miliStatus().progress * 100)}%`
+                        : '下载'}
+                    </button>
+                  }
+                >
+                  <span class="shrink-0 text-[11px] text-emerald-400">已就绪</span>
+                </Show>
+              </div>
               <Show when={miliStatus().status === 'downloading'}>
-                <div class="h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
+                <div class="mt-2 h-1 w-full overflow-hidden rounded-full bg-zinc-800">
                   <div
                     class="h-full bg-amber-500 transition-all"
-                    style={{ width: `${Math.max(4, Math.round(miliStatus().progress * 100))}%` }}
+                    style={{ width: `${Math.max(5, Math.round(miliStatus().progress * 100))}%` }}
                   />
                 </div>
               </Show>
+            </div>
 
-              <Show when={miliStatus().errorMessage}>
-                <p class="text-[11px] text-red-400">{miliStatus().errorMessage}</p>
+            {/* 端侧中英双语 Kokoro */}
+            <div
+              class={[
+                'rounded-xl border p-3 transition',
+                {
+                  'border-amber-500/70 bg-amber-500/8': settings().routingMode === 'kokoro',
+                  'border-zinc-800 bg-zinc-900/50 hover:border-zinc-700':
+                    settings().routingMode !== 'kokoro',
+                },
+              ]}
+            >
+              <div class="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => selectRoutingMode('kokoro')}
+                  class="flex-1 text-left"
+                >
+                  <div class="font-medium text-zinc-100">浏览器离线 · 中英双语</div>
+                  <p class="mt-0.5 text-[11px] text-zinc-400">
+                    Kokoro-82M · 适合中英混排技术文章
+                  </p>
+                </button>
+                <Show
+                  when={kokoroStatus().status === 'ready'}
+                  fallback={
+                    <button
+                      type="button"
+                      disabled={kokoroStatus().status === 'downloading'}
+                      onClick={() => void triggerModelDownload('kokoro')}
+                      class="shrink-0 rounded-md bg-zinc-800 px-2.5 py-1 text-[11px] font-medium text-zinc-100 hover:bg-zinc-700 disabled:opacity-50"
+                    >
+                      {kokoroStatus().status === 'downloading'
+                        ? `${Math.round(kokoroStatus().progress * 100)}%`
+                        : `下载 (${formatBytes(kokoroStatus().estimatedBytes)})`}
+                    </button>
+                  }
+                >
+                  <span class="shrink-0 text-[11px] text-emerald-400">已就绪</span>
+                </Show>
+              </div>
+              <Show when={kokoroStatus().status === 'downloading'}>
+                <div class="mt-2 h-1 w-full overflow-hidden rounded-full bg-zinc-800">
+                  <div
+                    class="h-full bg-emerald-500 transition-all"
+                    style={{ width: `${Math.max(4, Math.round(kokoroStatus().progress * 100))}%` }}
+                  />
+                </div>
+              </Show>
+              <Show when={kokoroStatus().errorMessage}>
+                <p class="mt-1.5 text-[11px] text-red-400">{kokoroStatus().errorMessage}</p>
+              </Show>
+            </div>
+
+            {/* 本机 Mac 加速 */}
+            <div
+              class={[
+                'rounded-xl border p-3 transition',
+                {
+                  'border-amber-500/70 bg-amber-500/8': settings().routingMode === 'sidecar',
+                  'border-zinc-800 bg-zinc-900/50 hover:border-zinc-700':
+                    settings().routingMode !== 'sidecar',
+                },
+              ]}
+            >
+              <button
+                type="button"
+                onClick={() => selectRoutingMode('sidecar')}
+                class="flex w-full items-center justify-between gap-2 text-left"
+              >
+                <div>
+                  <div class="font-medium text-zinc-100">本机 Mac 加速</div>
+                  <p class="mt-0.5 text-[11px] text-zinc-400">
+                    mlx-audio · 默认 M1 极速 Kokoro，零停顿
+                  </p>
+                </div>
+                <span
+                  class={[
+                    'shrink-0 text-[11px]',
+                    {
+                      'text-emerald-400': sidecarOnline(),
+                      'text-zinc-500': !sidecarOnline(),
+                    },
+                  ]}
+                >
+                  {testingSidecar() ? '检测中…' : sidecarOnline() ? '已连接' : '未启动'}
+                </span>
+              </button>
+            </div>
+          </section>
+
+          {/* 2. 当前音色 / 预设（按选中方案只显示最相关的 1 项） */}
+          <Show when={settings().routingMode !== 'web-speech'}>
+            <section class="space-y-2">
+              <h2 class="font-semibold text-zinc-200">
+                {settings().routingMode === 'sidecar' ? '本机模型预设' : '音色'}
+              </h2>
+
+              <Show when={settings().routingMode === 'sidecar'}>
+                <div class="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void patchSettings({ sidecar: { ...MLX_KOKORO_SIDECAR_PRESET } })
+                    }
+                    class={[
+                      'rounded-lg border px-2.5 py-2 text-left transition',
+                      {
+                        'border-emerald-500/60 bg-emerald-500/12 text-emerald-200':
+                          activeSidecarPreset() === 'kokoro',
+                        'border-zinc-800 bg-zinc-900/60 text-zinc-300 hover:border-zinc-700':
+                          activeSidecarPreset() !== 'kokoro',
+                      },
+                    ]}
+                  >
+                    <div class="font-medium">极速流畅（推荐）</div>
+                    <div class="mt-0.5 text-[10px] opacity-75">Kokoro-82M · M1 4×实时</div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void patchSettings({ sidecar: { ...MLX_QWEN3_SIDECAR_PRESET } })
+                    }
+                    class={[
+                      'rounded-lg border px-2.5 py-2 text-left transition',
+                      {
+                        'border-amber-500/60 bg-amber-500/12 text-amber-200':
+                          activeSidecarPreset() === 'qwen3',
+                        'border-zinc-800 bg-zinc-900/60 text-zinc-300 hover:border-zinc-700':
+                          activeSidecarPreset() !== 'qwen3',
+                      },
+                    ]}
+                  >
+                    <div class="font-medium">高表现力</div>
+                    <div class="mt-0.5 text-[10px] opacity-75">Qwen3-TTS · Pro/Max</div>
+                  </button>
+                </div>
               </Show>
 
-              <label class="block space-y-1">
-                <span class="text-[11px] text-zinc-400">中文音色</span>
+              <Show when={settings().routingMode === 'mili-tts'}>
                 <select
                   value={settings().localModels.miliVoice}
                   onChange={(e) => {
@@ -421,281 +648,341 @@ export function App() {
                       localModels: { ...settings().localModels, miliVoice },
                     }).then(() => refreshModelStatuses());
                   }}
-                  class="w-full rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-100"
+                  class="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100"
                 >
                   <For each={MILI_VOICES}>
                     {(voice) => <option value={voice.id}>{voice.label}</option>}
                   </For>
                 </select>
-              </label>
-            </div>
-
-            {/* Kokoro-82M-v1.1-zh card */}
-            <div class="space-y-2 rounded-lg border border-zinc-800/90 bg-zinc-950/70 p-2.5">
-              <div class="flex items-start justify-between gap-2">
-                <div>
-                  <div class="flex items-center gap-1.5">
-                    <span class="font-medium text-zinc-100">Kokoro-82M-v1.1-zh（中英混排）</span>
-                    <Show when={kokoroStatus().backend}>
-                      <span class="rounded bg-emerald-950 px-1.5 py-0.5 text-[10px] text-emerald-300">
-                        {kokoroStatus().backend}
-                      </span>
-                    </Show>
-                  </div>
-                  <p class="mt-0.5 text-[11px] text-zinc-400">{statusLabel(kokoroStatus())}</p>
-                </div>
-                <div class="flex shrink-0 items-center gap-1.5">
-                  <button
-                    type="button"
-                    disabled={kokoroStatus().status === 'downloading'}
-                    onClick={() => void triggerModelDownload('kokoro')}
-                    class="rounded-md bg-amber-500 px-2.5 py-1 text-[11px] font-medium text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
-                  >
-                    {kokoroStatus().status === 'ready'
-                      ? '已缓存'
-                      : kokoroStatus().status === 'downloading'
-                        ? '下载中…'
-                        : `下载 (~${formatBytes(kokoroStatus().estimatedBytes)})`}
-                  </button>
-                  <Show when={kokoroStatus().cachedBytes > 0}>
-                    <button
-                      type="button"
-                      onClick={() => void triggerClearCache('kokoro')}
-                      class="rounded-md border border-zinc-700 px-2 py-1 text-[11px] text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
-                    >
-                      清除
-                    </button>
-                  </Show>
-                </div>
-              </div>
-
-              <Show when={kokoroStatus().status === 'downloading'}>
-                <div class="h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
-                  <div
-                    class="h-full bg-emerald-500 transition-all"
-                    style={{ width: `${Math.max(4, Math.round(kokoroStatus().progress * 100))}%` }}
-                  />
-                </div>
               </Show>
 
-              <Show when={kokoroStatus().errorMessage}>
-                <p class="text-[11px] text-red-400">{kokoroStatus().errorMessage}</p>
-              </Show>
-
-              <div class="grid grid-cols-2 gap-2">
-                <label class="block space-y-1">
-                  <span class="text-[11px] text-zinc-400">默认音色</span>
-                  <select
-                    value={settings().localModels.kokoroVoice}
-                    onChange={(e) =>
-                      void patchSettings({
-                        localModels: {
-                          ...settings().localModels,
-                          kokoroVoice: e.currentTarget.value,
-                        },
-                      })
-                    }
-                    class="w-full rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-100"
-                  >
-                    <For each={KOKORO_VOICES}>
-                      {(voice) => <option value={voice.id}>{voice.label}</option>}
-                    </For>
-                  </select>
-                </label>
-
-                <label class="block space-y-1">
-                  <span class="text-[11px] text-zinc-400">推理后端</span>
-                  <select
-                    value={settings().localModels.kokoroDevice}
-                    onChange={(e) => {
-                      const kokoroDevice = e.currentTarget.value as KokoroDevicePreference;
-                      void patchSettings({
-                        localModels: {
-                          ...settings().localModels,
-                          kokoroDevice,
-                        },
-                      }).then(() => refreshModelStatuses());
-                    }}
-                    class="w-full rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-100"
-                  >
-                    <option value="auto">自动（WebGPU FP32 优先）</option>
-                    <option value="webgpu">WebGPU (FP32, ~324 MB)</option>
-                    <option value="wasm">WASM CPU (Q8, ~121 MB)</option>
-                  </select>
-                </label>
-              </div>
-            </div>
-          </section>
-
-          <section class="space-y-3 rounded-xl border border-zinc-800 bg-zinc-900/50 p-3">
-            <div class="flex items-center justify-between">
-              <div>
-                <h2 class="font-semibold text-zinc-200">本机 Sidecar（OpenAI 兼容）</h2>
-                <p class="text-[11px] text-zinc-400">支持 Apple Silicon mlx-audio / OmniVoice / VoxCPM2</p>
-              </div>
-              <label class="flex cursor-pointer items-center gap-1.5 text-zinc-300">
-                <input
-                  type="checkbox"
-                  checked={settings().sidecar.enabled}
+              <Show when={settings().routingMode === 'kokoro'}>
+                <select
+                  value={settings().localModels.kokoroVoice}
                   onChange={(e) =>
                     void patchSettings({
-                      sidecar: { ...settings().sidecar, enabled: e.currentTarget.checked },
+                      localModels: {
+                        ...settings().localModels,
+                        kokoroVoice: e.currentTarget.value,
+                      },
                     })
                   }
-                />
-                启用
-              </label>
+                  class="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100"
+                >
+                  <For each={KOKORO_VOICES}>
+                    {(voice) => <option value={voice.id}>{voice.label}</option>}
+                  </For>
+                </select>
+              </Show>
+
+              <Show when={settings().routingMode === 'auto'}>
+                <div class="grid grid-cols-2 gap-2">
+                  <label class="block space-y-1">
+                    <span class="text-[11px] text-zinc-400">中文音色</span>
+                    <select
+                      value={settings().localModels.miliVoice}
+                      onChange={(e) => {
+                        const miliVoice = e.currentTarget.value as MiliVoiceId;
+                        void patchSettings({
+                          localModels: { ...settings().localModels, miliVoice },
+                        }).then(() => refreshModelStatuses());
+                      }}
+                      class="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100"
+                    >
+                      <For each={MILI_VOICES}>
+                        {(voice) => <option value={voice.id}>{voice.label}</option>}
+                      </For>
+                    </select>
+                  </label>
+                  <label class="block space-y-1">
+                    <span class="text-[11px] text-zinc-400">双语音色</span>
+                    <select
+                      value={settings().localModels.kokoroVoice}
+                      onChange={(e) =>
+                        void patchSettings({
+                          localModels: {
+                            ...settings().localModels,
+                            kokoroVoice: e.currentTarget.value,
+                          },
+                        })
+                      }
+                      class="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100"
+                    >
+                      <For each={KOKORO_VOICES}>
+                        {(voice) => <option value={voice.id}>{voice.label}</option>}
+                      </For>
+                    </select>
+                  </label>
+                </div>
+              </Show>
+            </section>
+          </Show>
+
+          {/* 3. 朗读语速 */}
+          <section class="space-y-2">
+            <div class="flex items-center justify-between">
+              <h2 class="font-semibold text-zinc-200">朗读语速</h2>
+              <span class="tabular-nums text-zinc-300">{settings().playbackRate.toFixed(2)}×</span>
             </div>
-
-            <div class="space-y-1.5">
-              <button
-                type="button"
-                onClick={() =>
-                  void patchSettings({
-                    sidecar: { ...MLX_KOKORO_SIDECAR_PRESET, enabled: true },
-                  })
-                }
-                class="w-full rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-left text-[11px] text-emerald-200 hover:bg-emerald-500/20"
-              >
-                M1 极速推荐：mlx-audio + Kokoro-82M（实测 4× 实时，零停顿）
-              </button>
-
-              <button
-                type="button"
-                onClick={() =>
-                  void patchSettings({
-                    sidecar: { ...MLX_QWEN3_SIDECAR_PRESET, enabled: true },
-                  })
-                }
-                class="w-full rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-left text-[11px] text-amber-200 hover:bg-amber-500/20"
-              >
-                高表现力（Pro/Max 推荐）：mlx-audio + Qwen3-TTS-0.6B
-              </button>
-            </div>
-
-            <label class="block space-y-1">
-              <span class="text-zinc-400">Base URL</span>
-              <input
-                type="text"
-                value={settings().sidecar.baseUrl}
-                onInput={(e) =>
-                  void patchSettings({
-                    sidecar: { ...settings().sidecar, baseUrl: e.currentTarget.value },
-                  })
-                }
-                placeholder="http://127.0.0.1:8000/v1"
-                class="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-zinc-100"
-              />
-            </label>
-
-            <div class="grid grid-cols-2 gap-2">
-              <label class="block space-y-1">
-                <span class="text-zinc-400">Model</span>
-                <input
-                  type="text"
-                  value={settings().sidecar.model}
-                  onInput={(e) =>
-                    void patchSettings({
-                      sidecar: { ...settings().sidecar, model: e.currentTarget.value },
-                    })
-                  }
-                  class="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-zinc-100"
-                />
-              </label>
-
-              <label class="block space-y-1">
-                <span class="text-zinc-400">Voice</span>
-                <input
-                  type="text"
-                  value={settings().sidecar.voice}
-                  onInput={(e) =>
-                    void patchSettings({
-                      sidecar: { ...settings().sidecar, voice: e.currentTarget.value },
-                    })
-                  }
-                  class="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-zinc-100"
-                />
-              </label>
-            </div>
-
-            <label class="block space-y-1">
-              <span class="text-zinc-400">API Key（本机服务可留空）</span>
-              <input
-                type="password"
-                value={settings().sidecar.apiKey}
-                onInput={(e) =>
-                  void patchSettings({
-                    sidecar: { ...settings().sidecar, apiKey: e.currentTarget.value },
-                  })
-                }
-                class="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-zinc-100"
-              />
-            </label>
-
-            <div class="flex items-center gap-2">
-              <button
-                type="button"
-                disabled={testingSidecar()}
-                onClick={() => void runSidecarTest()}
-                class="rounded-lg bg-zinc-800 px-3 py-1.5 font-medium text-zinc-100 hover:bg-zinc-700 disabled:opacity-50"
-              >
-                {testingSidecar() ? '检测中…' : '测试连通性'}
-              </button>
-              <Show when={sidecarTest()}>
-                {(result) => (
-                  <span
+            <input
+              type="range"
+              min="0.75"
+              max="2.0"
+              step="0.05"
+              value={settings().playbackRate}
+              onInput={(e) => setPlaybackRate(Number(e.currentTarget.value))}
+              class="w-full accent-amber-500"
+            />
+            <div class="flex gap-1.5">
+              <For each={QUICK_RATES}>
+                {(rate) => (
+                  <button
+                    type="button"
+                    onClick={() => setPlaybackRate(rate)}
                     class={[
-                      'text-[11px]',
+                      'flex-1 rounded-md border py-1 text-[11px] tabular-nums transition',
                       {
-                        'text-emerald-400': result().ok,
-                        'text-red-400': !result().ok,
+                        'border-amber-500/60 bg-amber-500/15 text-amber-200':
+                          Math.abs(settings().playbackRate - rate) < 0.01,
+                        'border-zinc-800 bg-zinc-900/60 text-zinc-400 hover:text-zinc-200':
+                          Math.abs(settings().playbackRate - rate) >= 0.01,
                       },
                     ]}
                   >
-                    {result().message}
-                  </span>
+                    {rate}×
+                  </button>
                 )}
-              </Show>
+              </For>
             </div>
           </section>
 
-          <section class="space-y-3">
-            <h2 class="font-semibold text-zinc-200">朗读与过滤偏好</h2>
+          {/* 4. 折叠的高级设置与缓存 */}
+          <section class="rounded-xl border border-zinc-800/90 bg-zinc-900/35">
+            <button
+              type="button"
+              onClick={() => setShowAdvanced((v) => !v)}
+              class="flex w-full items-center justify-between px-3 py-2.5 text-left text-zinc-300 hover:text-white"
+            >
+              <span class="font-medium">高级设置与缓存</span>
+              <span class="text-[11px] text-zinc-500">
+                {totalCachedBytes() > 0 ? `${formatBytes(totalCachedBytes())} · ` : ''}
+                {showAdvanced() ? '收起 ▴' : '展开 ▾'}
+              </span>
+            </button>
 
-            <label class="block space-y-1">
-              <div class="flex justify-between text-zinc-400">
-                <span>朗读语速</span>
-                <span class="text-zinc-200">{settings().playbackRate.toFixed(2)}×</span>
+            <Show when={showAdvanced()}>
+              <div class="space-y-4 border-t border-zinc-800/80 px-3 py-3">
+                {/* 快捷操作 */}
+                <div class="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => selectRoutingMode('web-speech')}
+                    class={[
+                      'rounded-lg border px-2.5 py-1.5 text-[11px] transition',
+                      {
+                        'border-amber-500/60 bg-amber-500/15 text-amber-200':
+                          settings().routingMode === 'web-speech',
+                        'border-zinc-800 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200':
+                          settings().routingMode !== 'web-speech',
+                      },
+                    ]}
+                  >
+                    仅系统语音
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => resetToRecommended()}
+                    class="rounded-lg border border-zinc-700 px-2.5 py-1.5 text-[11px] text-zinc-300 hover:bg-zinc-800"
+                  >
+                    恢复推荐默认
+                  </button>
+                </div>
+
+                {/* 代码块策略 */}
+                <label class="block space-y-1">
+                  <span class="text-zinc-400">代码块朗读策略</span>
+                  <select
+                    value={settings().codeBlockPolicy}
+                    onChange={(e) =>
+                      void patchSettings({
+                        codeBlockPolicy: e.currentTarget.value as CodeBlockPolicy,
+                      })
+                    }
+                    class="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100"
+                  >
+                    <option value="placeholder">读简短提示（“此处有一段代码示例，已跳过”）</option>
+                    <option value="skip">完全跳过代码块</option>
+                    <option value="read">逐行朗读代码</option>
+                  </select>
+                </label>
+
+                {/* 离线模型后端与缓存清理 */}
+                <div class="space-y-2 border-t border-zinc-800/70 pt-3">
+                  <div class="flex items-center justify-between">
+                    <span class="font-medium text-zinc-300">离线模型缓存</span>
+                    <Show when={totalCachedBytes() > 0}>
+                      <button
+                        type="button"
+                        onClick={() => void triggerClearCache('all')}
+                        class="text-[11px] text-red-400 hover:text-red-300"
+                      >
+                        清空全部 ({formatBytes(totalCachedBytes())})
+                      </button>
+                    </Show>
+                  </div>
+
+                  <div class="flex items-center justify-between text-[11px] text-zinc-400">
+                    <span>mili-tts：{formatBytes(miliStatus().cachedBytes)}</span>
+                    <Show when={miliStatus().cachedBytes > 0}>
+                      <button
+                        type="button"
+                        onClick={() => void triggerClearCache('mili-tts')}
+                        class="text-zinc-400 hover:text-zinc-200"
+                      >
+                        清除
+                      </button>
+                    </Show>
+                  </div>
+
+                  <div class="flex items-center justify-between text-[11px] text-zinc-400">
+                    <span>
+                      Kokoro：{formatBytes(kokoroStatus().cachedBytes)}
+                      {kokoroStatus().backend ? ` (${kokoroStatus().backend})` : ''}
+                    </span>
+                    <Show when={kokoroStatus().cachedBytes > 0}>
+                      <button
+                        type="button"
+                        onClick={() => void triggerClearCache('kokoro')}
+                        class="text-zinc-400 hover:text-zinc-200"
+                      >
+                        清除
+                      </button>
+                    </Show>
+                  </div>
+
+                  <label class="block space-y-1 pt-1">
+                    <span class="text-[11px] text-zinc-400">Kokoro 推理后端</span>
+                    <select
+                      value={settings().localModels.kokoroDevice}
+                      onChange={(e) => {
+                        const kokoroDevice = e.currentTarget.value as KokoroDevicePreference;
+                        void patchSettings({
+                          localModels: { ...settings().localModels, kokoroDevice },
+                        }).then(() => refreshModelStatuses());
+                      }}
+                      class="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-[11px] text-zinc-100"
+                    >
+                      <option value="auto">自动（WebGPU FP32 优先）</option>
+                      <option value="webgpu">WebGPU (FP32, ~324 MB)</option>
+                      <option value="wasm">WASM CPU (Q8, ~121 MB)</option>
+                    </select>
+                  </label>
+                </div>
+
+                {/* 本机 Sidecar 自定义参数 */}
+                <div class="space-y-2 border-t border-zinc-800/70 pt-3">
+                  <div class="flex items-center justify-between">
+                    <span class="font-medium text-zinc-300">本机 / 远程 Sidecar 参数</span>
+                    <label class="flex cursor-pointer items-center gap-1.5 text-[11px] text-zinc-400">
+                      <input
+                        type="checkbox"
+                        checked={settings().sidecar.enabled}
+                        onChange={(e) =>
+                          void patchSettings({
+                            sidecar: { ...settings().sidecar, enabled: e.currentTarget.checked },
+                          })
+                        }
+                      />
+                      自动探测
+                    </label>
+                  </div>
+
+                  <label class="block space-y-1">
+                    <span class="text-[11px] text-zinc-400">Base URL</span>
+                    <input
+                      type="text"
+                      value={settings().sidecar.baseUrl}
+                      onInput={(e) =>
+                        void patchSettings({
+                          sidecar: { ...settings().sidecar, baseUrl: e.currentTarget.value },
+                        })
+                      }
+                      placeholder="http://127.0.0.1:8000/v1"
+                      class="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-zinc-100"
+                    />
+                  </label>
+
+                  <div class="grid grid-cols-2 gap-2">
+                    <label class="block space-y-1">
+                      <span class="text-[11px] text-zinc-400">Model</span>
+                      <input
+                        type="text"
+                        value={settings().sidecar.model}
+                        onInput={(e) =>
+                          void patchSettings({
+                            sidecar: { ...settings().sidecar, model: e.currentTarget.value },
+                          })
+                        }
+                        class="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-zinc-100"
+                      />
+                    </label>
+                    <label class="block space-y-1">
+                      <span class="text-[11px] text-zinc-400">Voice</span>
+                      <input
+                        type="text"
+                        value={settings().sidecar.voice}
+                        onInput={(e) =>
+                          void patchSettings({
+                            sidecar: { ...settings().sidecar, voice: e.currentTarget.value },
+                          })
+                        }
+                        class="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-zinc-100"
+                      />
+                    </label>
+                  </div>
+
+                  <label class="block space-y-1">
+                    <span class="text-[11px] text-zinc-400">API Key（本机可留空）</span>
+                    <input
+                      type="password"
+                      value={settings().sidecar.apiKey}
+                      onInput={(e) =>
+                        void patchSettings({
+                          sidecar: { ...settings().sidecar, apiKey: e.currentTarget.value },
+                        })
+                      }
+                      class="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-zinc-100"
+                    />
+                  </label>
+
+                  <div class="flex items-center gap-2 pt-0.5">
+                    <button
+                      type="button"
+                      disabled={testingSidecar()}
+                      onClick={() => probeSidecar()}
+                      class="rounded-lg bg-zinc-800 px-2.5 py-1 text-[11px] font-medium text-zinc-100 hover:bg-zinc-700 disabled:opacity-50"
+                    >
+                      {testingSidecar() ? '检测中…' : '测试连通性'}
+                    </button>
+                    <Show when={sidecarTest()}>
+                      {(result) => (
+                        <span
+                          class={[
+                            'truncate text-[11px]',
+                            {
+                              'text-emerald-400': result().ok,
+                              'text-red-400': !result().ok,
+                            },
+                          ]}
+                        >
+                          {result().message}
+                        </span>
+                      )}
+                    </Show>
+                  </div>
+                </div>
               </div>
-              <input
-                type="range"
-                min="0.75"
-                max="2.0"
-                step="0.05"
-                value={settings().playbackRate}
-                onInput={(e) => {
-                  const rate = Number(e.currentTarget.value);
-                  void patchSettings({ playbackRate: rate });
-                  chrome.runtime.sendMessage({ type: 'SET_PLAYBACK_RATE', rate } satisfies RuntimeMessage).catch(() => {});
-                }}
-                class="w-full accent-amber-500"
-              />
-            </label>
-
-            <label class="block space-y-1">
-              <span class="text-zinc-400">代码块朗读策略</span>
-              <select
-                value={settings().codeBlockPolicy}
-                onChange={(e) =>
-                  void patchSettings({ codeBlockPolicy: e.currentTarget.value as CodeBlockPolicy })
-                }
-                class="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100"
-              >
-                <option value="placeholder">读简短提示（“此处有一段代码示例，已跳过”）</option>
-                <option value="skip">完全跳过代码块</option>
-                <option value="read">逐行朗读代码</option>
-              </select>
-            </label>
+            </Show>
           </section>
         </main>
       </Show>
