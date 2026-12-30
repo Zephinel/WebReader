@@ -208,7 +208,13 @@ export class KokoroBrowserProvider implements TtsProvider {
     if (this.loadPromise) return this.loadPromise;
 
     this.loadPromise = (async () => {
-      const { KokoroTTS, env } = await import('@uzen/kokoro-js');
+      const [{ KokoroTTS, env }, { env: transformersEnv, LogLevel }] = await Promise.all([
+        import('@uzen/kokoro-js'),
+        import('@huggingface/transformers'),
+      ]);
+      // Suppress benign upstream `logger.warn` noise (e.g. `style_text_to_speech_2` fallback
+      // and Cache API skipping `chrome-extension://` ORT assets) so chrome://extensions stays clean.
+      transformersEnv.logLevel = LogLevel.ERROR;
       env.allowLocalModels = false;
 
       if (typeof chrome !== 'undefined' && chrome.runtime?.getURL) {
