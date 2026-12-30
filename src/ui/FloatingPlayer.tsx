@@ -27,14 +27,14 @@ export function FloatingPlayer(props: FloatingPlayerProps) {
   const engineLabel = () => {
     const engine = props.snapshot.activeEngine;
     if (!engine) return ROUTING_MODE_LABELS[props.snapshot.routingMode] ?? '待机';
-    const base = ENGINE_SHORT_LABELS[engine];
+    const base = engine === 'sidecar' ? 'Sidecar' : ENGINE_SHORT_LABELS[engine];
     if (props.snapshot.status === 'loading') return `${base} · 合成中`;
     if (props.snapshot.status === 'extracting') return '提取中…';
-    return props.snapshot.activeBackend ? `${base} (${props.snapshot.activeBackend})` : base;
+    return props.snapshot.activeBackend ? `${base} · ${props.snapshot.activeBackend}` : base;
   };
 
   return (
-    <div class="fixed right-5 bottom-5 z-[2147483647] flex max-w-md flex-col gap-1.5 font-sans text-zinc-100 select-none">
+    <div class="fixed right-5 bottom-5 z-[2147483647] flex max-w-lg flex-col gap-1.5 font-sans text-zinc-100 select-none">
       <NoticeBanner
         notice={props.snapshot.notice}
         errorMessage={props.snapshot.errorMessage}
@@ -69,18 +69,18 @@ export function FloatingPlayer(props: FloatingPlayerProps) {
           ›
         </button>
 
-        <div class="mx-1 flex min-w-[140px] flex-1 flex-col">
+        <div class="mx-1 flex min-w-0 flex-1 flex-col overflow-hidden">
           <span class="truncate text-xs font-medium text-zinc-100">
             {props.snapshot.document?.title || 'WebReader'}
           </span>
-          <div class="mt-0.5 flex items-center gap-1.5 text-[11px] text-zinc-400">
+          <div class="mt-0.5 flex min-w-0 items-center gap-1.5 text-[11px] text-zinc-400">
             <span
-              title={STATUS_PHASE_LABELS[props.snapshot.status]}
-              class="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] font-medium text-amber-300"
+              title={`${engineLabel()} · ${STATUS_PHASE_LABELS[props.snapshot.status]}`}
+              class="inline-flex min-w-0 items-center gap-1 rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] font-medium text-amber-300"
             >
               <span
                 class={[
-                  'h-1.5 w-1.5 rounded-full',
+                  'h-1.5 w-1.5 shrink-0 rounded-full',
                   {
                     'bg-emerald-400': props.snapshot.status === 'playing',
                     'animate-pulse bg-amber-400': isBusy(),
@@ -90,7 +90,7 @@ export function FloatingPlayer(props: FloatingPlayerProps) {
                   },
                 ]}
               />
-              {engineLabel()}
+              <span class="truncate">{engineLabel()}</span>
             </span>
             <span class="shrink-0 whitespace-nowrap tabular-nums">{activeStep()}</span>
           </div>
