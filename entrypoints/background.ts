@@ -197,6 +197,23 @@ export default defineBackground(() => {
   });
 
   chrome.runtime.onMessage.addListener((rawMessage: RuntimeMessage, sender, sendResponse) => {
+    // Must invoke chrome.sidePanel.open() synchronously before any `await` so Chrome preserves
+    // the originating click's user-gesture token.
+    if (rawMessage.type === 'OPEN_SIDEPANEL') {
+      if (typeof sender.tab?.id === 'number' && chrome.sidePanel?.open) {
+        chrome.sidePanel
+          .open({ tabId: sender.tab.id })
+          .then(() => sendResponse({ ok: true }))
+          .catch((err) => {
+            console.error('[WebReader] sidePanel.open failed:', err);
+            sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) });
+          });
+        return true;
+      }
+      sendResponse({ ok: false, error: '无法获取当前标签页，无法打开侧边栏。' });
+      return false;
+    }
+
     const handle = async (): Promise<unknown> => {
       switch (rawMessage.type) {
         case 'GET_STATE': {
@@ -332,17 +349,6 @@ export default defineBackground(() => {
             await broadcastState(tabId);
           }
           return { ok: true, settings };
-        }
-
-        case 'OPEN_SIDEPANEL': {
-          const tabId = await resolveTargetTabId(sender);
-          if (tabId !== null && chrome.sidePanel?.open) {
-            const tab = await chrome.tabs.get(tabId);
-            if (typeof tab.windowId === 'number') {
-              await chrome.sidePanel.open({ windowId: tab.windowId });
-            }
-          }
-          return { ok: true };
         }
 
         case 'TEST_SIDECAR': {

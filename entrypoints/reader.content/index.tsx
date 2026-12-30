@@ -148,7 +148,19 @@ export default defineContentScript({
                     .catch(() => {});
                 }}
                 onOpenSidePanel={() => {
-                  chrome.runtime.sendMessage({ type: 'OPEN_SIDEPANEL' } satisfies RuntimeMessage).catch(() => {});
+                  chrome.runtime
+                    .sendMessage({ type: 'OPEN_SIDEPANEL' } satisfies RuntimeMessage)
+                    .then((res: { ok?: boolean; error?: string } | undefined) => {
+                      if (res && !res.ok && res.error) {
+                        setSnapshot((prev) => ({ ...prev, errorMessage: res.error ?? null }));
+                      }
+                    })
+                    .catch((err) => {
+                      setSnapshot((prev) => ({
+                        ...prev,
+                        errorMessage: err instanceof Error ? err.message : String(err),
+                      }));
+                    });
                 }}
                 onClose={() => {
                   setVisible(false);

@@ -29,7 +29,7 @@ export function FloatingPlayer(props: FloatingPlayerProps) {
     props.snapshot.activeEngine ? ENGINE_LABELS[props.snapshot.activeEngine] : 'Ready';
 
   return (
-    <div class="fixed right-5 bottom-5 z-[2147483647] flex max-w-sm flex-col gap-1.5 font-sans text-zinc-100 select-none">
+    <div class="fixed right-5 bottom-5 z-[2147483647] flex max-w-md flex-col gap-1.5 font-sans text-zinc-100 select-none">
       <Show when={props.snapshot.noticeMessage || props.snapshot.errorMessage}>
         <div
           class={[
@@ -72,15 +72,15 @@ export function FloatingPlayer(props: FloatingPlayerProps) {
           ›
         </button>
 
-        <div class="mx-1 flex min-w-0 flex-1 flex-col">
+        <div class="mx-1 flex min-w-[140px] flex-1 flex-col">
           <span class="truncate text-xs font-medium text-zinc-100">
             {props.snapshot.document?.title || 'WebReader'}
           </span>
-          <div class="flex items-center gap-1.5 text-[11px] text-zinc-400">
-            <span class="rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
+          <div class="mt-0.5 flex items-center gap-1.5 text-[11px] text-zinc-400">
+            <span class="shrink-0 whitespace-nowrap rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
               {engineLabel()}
             </span>
-            <span>{activeStep()}</span>
+            <span class="shrink-0 whitespace-nowrap tabular-nums">{activeStep()}</span>
           </div>
         </div>
 
@@ -88,7 +88,7 @@ export function FloatingPlayer(props: FloatingPlayerProps) {
           type="button"
           title="切换语速"
           onClick={() => props.onCycleRate()}
-          class="rounded-lg border border-zinc-700 px-2 py-1 text-[11px] font-medium text-zinc-200 transition hover:border-zinc-500 hover:bg-zinc-800"
+          class="shrink-0 whitespace-nowrap rounded-lg border border-zinc-700 px-2 py-1 text-[11px] font-medium text-zinc-200 transition hover:border-zinc-500 hover:bg-zinc-800"
         >
           {props.rate.toFixed(2).replace(/\.00$/, '')}×
         </button>
@@ -97,7 +97,7 @@ export function FloatingPlayer(props: FloatingPlayerProps) {
           type="button"
           title="展开侧边栏（查看正文与设置）"
           onClick={() => props.onOpenSidePanel()}
-          class="flex h-8 items-center justify-center rounded-lg border border-zinc-700 px-2 text-xs text-zinc-200 transition hover:border-amber-400/60 hover:bg-zinc-800 hover:text-amber-300"
+          class="flex h-8 shrink-0 items-center justify-center whitespace-nowrap rounded-lg border border-zinc-700 px-2.5 text-xs text-zinc-200 transition hover:border-amber-400/60 hover:bg-zinc-800 hover:text-amber-300"
         >
           正文
         </button>
