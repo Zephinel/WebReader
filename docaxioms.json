@@ -1,0 +1,62 @@
+{
+  "core": {
+    "dir": "docaxioms",
+    "source": "https://github.com/Zephinel/docaxioms",
+    "version": "0.1.0-alpha.7",
+    "files": {
+      "AXIOMS.lock.md": "0ebfe50e130f8c2b9e263aa0cae4a4ef83bd463f3a2dec21b1a3930ca2841312",
+      "GARDEN.md": "990e5c6a673a283bbf81546d48e5ddb3bd6e67a3202f4681d051d50061ae01cc",
+      "GUIDE.md": "719c9847d62c6ffc82803d05eb0f02f85036176095cf777dc9d6966688fc5ab0",
+      "LICENSE": "1a336a4708aecb49aff782ab67bf33e0040de2c4024e9d4a21d3b9bf9dcdc2d5"
+    }
+  },
+  "entries": [
+    "AGENTS.md",
+    "README.md",
+    "docs/README.md"
+  ],
+  "reachable": "(^|/)docs/",
+  "codeExtensions": [],
+  "pathPrefixes": [
+    "docs/"
+  ],
+  "decisions": {
+    "file": "docs/decisions.md",
+    "id": "D-"
+  },
+  "log": "docs/log.md",
+  "research": {
+    "dir": "docs/research",
+    "items": "docs/plan.md"
+  },
+  "history": {
+    "dir": "docs/history",
+    "banner": "Out of date",
+    "erratum": "## Erratum ",
+    "base": "origin/main"
+  },
+  "card": {
+    "file": "CURRENT.md",
+    "maxLines": 45,
+    "maxChars": 4000
+  },
+  "budgets": [
+    {
+      "files": [
+        "**/AGENTS.md",
+        "**/CLAUDE.md"
+      ],
+      "maxLines": 100,
+      "maxChars": 6000
+    }
+  ],
+  "garden": {
+    "exempt": [
+      "CLAUDE.md"
+    ]
+  },
+  "autonomy": "balanced",
+  "init": {
+    "docs": "docs"
+  }
+}

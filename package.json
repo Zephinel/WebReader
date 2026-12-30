@@ -1,0 +1,8 @@
+{
+  "name": "webreader",
+  "version": "0.1.0",
+  "private": true,
+  "devDependencies": {
+    "docaxioms": "^0.1.0-alpha.7"
+  }
+}
