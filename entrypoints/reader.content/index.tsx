@@ -48,6 +48,10 @@ export default defineContentScript({
 
     let lastHighlightedEl: Element | null = null;
     let lastHighlightedBlockId: string | null = null;
+    let markedReadableEls: Element[] = [];
+    let pendingStartTimer: ReturnType<typeof setTimeout> | null = null;
+    let pendingClearTimer: ReturnType<typeof setTimeout> | null = null;
+    let closedAt = 0;
     let userScrolledAt = 0;
 
     const onUserScroll = () => {
@@ -61,18 +65,24 @@ export default defineContentScript({
         lastHighlightedEl = null;
       }
       lastHighlightedBlockId = null;
-      document.querySelectorAll('.webreader-readable').forEach((el) => {
+      for (const el of markedReadableEls) {
         el.classList.remove('webreader-readable');
-      });
+      }
+      markedReadableEls = [];
     };
 
     const markExtractedBlocks = (blockIds: string[]) => {
       ensureHighlightStyles();
       clearHighlights();
+      const next: Element[] = [];
       for (const id of blockIds) {
         const el = document.querySelector(`[${BLOCK_ATTR}="${CSS.escape(id)}"]`);
-        if (el) el.classList.add('webreader-readable');
+        if (el) {
+          el.classList.add('webreader-readable');
+          next.push(el);
+        }
       }
+      markedReadableEls = next;
     };
 
     const highlightBlock = (blockId: string | null) => {
@@ -125,15 +135,25 @@ export default defineContentScript({
               snapshot={snapshot()}
               rate={rate()}
               onExpandAndRead={() => {
+                closedAt = 0;
+                if (pendingClearTimer !== null) {
+                  clearTimeout(pendingClearTimer);
+                  pendingClearTimer = null;
+                }
                 setExpanded(true);
                 setSnapshot((prev) => ({
                   ...prev,
                   status: 'extracting',
                   errorMessage: null,
                 }));
-                chrome.runtime
-                  .sendMessage({ type: 'START_READING' } satisfies RuntimeMessage)
-                  .catch(() => {});
+                // Let the 220ms GPU expand animation finish before running Defuddle DOM cloning on the page thread.
+                if (pendingStartTimer !== null) clearTimeout(pendingStartTimer);
+                pendingStartTimer = setTimeout(() => {
+                  pendingStartTimer = null;
+                  chrome.runtime
+                    .sendMessage({ type: 'START_READING' } satisfies RuntimeMessage)
+                    .catch(() => {});
+                }, 220);
               }}
               onPlayPause={() => {
                 const status = snapshot().status;
@@ -172,9 +192,19 @@ export default defineContentScript({
                   });
               }}
               onClose={() => {
+                closedAt = Date.now();
+                if (pendingStartTimer !== null) {
+                  clearTimeout(pendingStartTimer);
+                  pendingStartTimer = null;
+                }
                 setExpanded(false);
-                clearHighlights();
                 chrome.runtime.sendMessage({ type: 'STOP_READING' } satisfies RuntimeMessage).catch(() => {});
+                // Defer DOM class removal until after the 250ms GPU collapse animation finishes so page style recalc never stutters the animation.
+                if (pendingClearTimer !== null) clearTimeout(pendingClearTimer);
+                pendingClearTimer = setTimeout(() => {
+                  pendingClearTimer = null;
+                  clearHighlights();
+                }, 260);
               }}
             />
           ),
@@ -214,7 +244,7 @@ export default defineContentScript({
 
       if (message.type === 'STATE_UPDATED') {
         setSnapshot(message.snapshot);
-        if (message.snapshot.status !== 'idle') {
+        if (message.snapshot.status !== 'idle' && Date.now() - closedAt > 600) {
           setExpanded(true);
         }
         highlightBlock(message.snapshot.currentBlockId);
@@ -227,6 +257,8 @@ export default defineContentScript({
     chrome.runtime.onMessage.addListener(onMessage);
 
     ctx.onInvalidated(() => {
+      if (pendingStartTimer !== null) clearTimeout(pendingStartTimer);
+      if (pendingClearTimer !== null) clearTimeout(pendingClearTimer);
       chrome.runtime.onMessage.removeListener(onMessage);
       window.removeEventListener('wheel', onUserScroll);
       document.removeEventListener('click', onDocumentClick);

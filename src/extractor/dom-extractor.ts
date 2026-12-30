@@ -36,17 +36,17 @@ function extractBlockText(el: Element): string {
   return normalizeText(el.textContent ?? '');
 }
 
-function isInRightSidebarRail(el: Element): boolean {
-  if (typeof window === 'undefined' || window.innerWidth < 900) return false;
+function isInRightSidebarRail(el: Element, viewportWidth: number): boolean {
+  if (viewportWidth < 900) return false;
   if (typeof el.getBoundingClientRect !== 'function') return false;
   const rect = el.getBoundingClientRect();
   if (rect.width <= 0 || rect.height <= 0) return false;
   // Narrow right-hand rail cards (e.g. Baidu Baike TA说 / 概述图 / 词条统计) even with obfuscated CSS classes.
-  return rect.left > window.innerWidth * 0.58 && rect.width < window.innerWidth * 0.36;
+  return rect.left > viewportWidth * 0.58 && rect.width < viewportWidth * 0.36;
 }
 
-function isInsideNoise(el: Element): boolean {
-  if (isInRightSidebarRail(el)) return true;
+function isInsideNoise(el: Element, checkGeometry = false, viewportWidth = 0): boolean {
+  if (checkGeometry && isInRightSidebarRail(el, viewportWidth)) return true;
   let curr: Element | null = el;
   while (curr) {
     if (NOISE_TAGS.has(curr.tagName)) return true;
@@ -181,9 +181,10 @@ function parseCleanedHtml(
   const usedIds = new Set<string>();
   let fallbackCounter = 0;
 
+  const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 0;
   for (const node of nodes) {
     if (!isLeafBlock(node)) continue;
-    if (isInsideNoise(node)) continue;
+    if (isInsideNoise(node, false)) continue;
     const text = extractBlockText(node);
     if (text.length < 2) continue;
 
@@ -192,9 +193,9 @@ function parseCleanedHtml(
       id = matchBlockIdByText(text, liveIndex, usedIds);
     }
 
-    // If matched to a live DOM element that sits inside a noise/widget container, drop it.
+    // If matched to a live DOM element that sits inside a noise/widget container or narrow right rail, drop it.
     const liveEntry = id ? liveIndex.get(id) : undefined;
-    if (liveEntry && isInsideNoise(liveEntry.el)) {
+    if (liveEntry && isInsideNoise(liveEntry.el, true, viewportWidth)) {
       continue;
     }
 
@@ -220,8 +221,9 @@ function fallbackExtractFromLiveDom(
   liveIndex: Map<string, { el: Element; text: string }>,
 ): ReadableBlock[] {
   const blocks: ReadableBlock[] = [];
+  const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 0;
   for (const [id, { el, text }] of liveIndex.entries()) {
-    if (isInsideNoise(el)) continue;
+    if (isInsideNoise(el, true, viewportWidth)) continue;
     if (text.length < 8 && !/^H[1-6]$/.test(el.tagName)) continue;
     blocks.push({
       id,

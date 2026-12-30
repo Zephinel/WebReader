@@ -37,9 +37,10 @@ export function FloatingPlayer(props: FloatingPlayerProps) {
   };
 
   return (
-    <div class="fixed right-5 bottom-5 z-[2147483647] flex flex-col items-end gap-1.5 font-sans text-zinc-100 select-none">
+    <div class="pointer-events-none fixed right-5 bottom-5 z-[2147483647] flex flex-col items-end gap-1.5 font-sans text-zinc-100 select-none">
+      {/* Notice pill above expanded player */}
       <Show when={props.expanded}>
-        <div class="w-[440px] max-w-[calc(100vw-2.5rem)]">
+        <div class="pointer-events-auto w-[440px] max-w-[calc(100vw-2.5rem)]">
           <NoticeBanner
             notice={props.snapshot.notice}
             errorMessage={props.snapshot.errorMessage}
@@ -48,125 +49,123 @@ export function FloatingPlayer(props: FloatingPlayerProps) {
         </div>
       </Show>
 
-      <div
-        class={[
-          'relative flex items-center overflow-hidden border border-zinc-700/80 bg-zinc-950/92 backdrop-blur-md transition-[width,height,border-radius,padding,box-shadow,transform,border-color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
-          {
-            'h-[58px] w-[440px] max-w-[calc(100vw-2.5rem)] rounded-2xl px-3.5 shadow-2xl':
-              props.expanded,
-            'h-12 w-12 rounded-full p-0 shadow-xl hover:scale-105 hover:border-amber-400/70':
-              !props.expanded,
-          },
-        ]}
-      >
-        <Show
-          when={props.expanded}
-          fallback={
-            <button
-              type="button"
-              title="朗读当前网页 (WebReader)"
-              aria-label="朗读当前网页"
-              onClick={() => props.onExpandAndRead()}
-              class="flex h-full w-full cursor-pointer items-center justify-center text-amber-400 transition hover:text-amber-300 active:scale-95"
-            >
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                class="h-5 w-5"
-              >
-                <polygon points="6 4 17 12 6 20 6 4" fill="currentColor" stroke="none" />
-                <path d="M19.5 8.5a5 5 0 0 1 0 7" />
-              </svg>
-            </button>
-          }
+      {/* Pure GPU-composited (transform + opacity only) FAB <-> Player stack for locked 60fps */}
+      <div class="relative h-[58px] w-[440px] max-w-[calc(100vw-2.5rem)]">
+        {/* Collapsed Floating Entry Button (FAB) */}
+        <button
+          type="button"
+          title="朗读当前网页 (WebReader)"
+          aria-label="朗读当前网页"
+          onClick={() => props.onExpandAndRead()}
+          class={[
+            'absolute right-0 bottom-0 flex h-12 w-12 origin-center items-center justify-center rounded-full border border-zinc-700/90 bg-zinc-950/95 text-amber-400 shadow-xl will-change-transform transition-[transform,opacity,border-color,color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
+            {
+              'pointer-events-auto cursor-pointer scale-100 opacity-100 hover:scale-105 hover:border-amber-400/80 hover:text-amber-300 active:scale-95':
+                !props.expanded,
+              'pointer-events-none scale-75 opacity-0': props.expanded,
+            },
+          ]}
         >
-          <div class="flex w-full items-center gap-2">
-            <button
-              type="button"
-              title="上一段"
-              onClick={() => props.onStep(-1)}
-              class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-zinc-300 transition hover:bg-zinc-800 hover:text-white"
-            >
-              ‹
-            </button>
+          <svg
+            viewBox="0 0 24 24"
+            fill="currentColor"
+            class="h-5 w-5 translate-x-[1px]"
+          >
+            <path d="M8 5.8c0-.9 1-1.45 1.77-.97l9.2 5.7c.72.45.72 1.49 0 1.94l-9.2 5.7C9 18.65 8 18.1 8 17.2V5.8Z" />
+          </svg>
+        </button>
 
-            <button
-              type="button"
-              title={isPlaying() ? '暂停朗读' : '开始/继续朗读'}
-              onClick={() => props.onPlayPause()}
-              class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500 font-semibold text-zinc-950 transition hover:bg-amber-400 active:scale-95"
-            >
-              {isBusy() ? '…' : isPlaying() ? '❚❚' : '▶'}
-            </button>
+        {/* Expanded Floating Mini Player */}
+        <div
+          class={[
+            'absolute inset-x-0 bottom-0 flex h-[58px] w-full origin-right items-center gap-2 rounded-2xl border border-zinc-700/90 bg-zinc-950/95 px-3.5 shadow-2xl will-change-transform transition-[transform,opacity] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)]',
+            {
+              'pointer-events-auto translate-x-0 scale-100 opacity-100': props.expanded,
+              'pointer-events-none translate-x-3 scale-90 opacity-0': !props.expanded,
+            },
+          ]}
+        >
+          <button
+            type="button"
+            title="上一段"
+            onClick={() => props.onStep(-1)}
+            class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-zinc-300 transition hover:bg-zinc-800 hover:text-white"
+          >
+            ‹
+          </button>
 
-            <button
-              type="button"
-              title="下一段"
-              onClick={() => props.onStep(1)}
-              class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-zinc-300 transition hover:bg-zinc-800 hover:text-white"
-            >
-              ›
-            </button>
+          <button
+            type="button"
+            title={isPlaying() ? '暂停朗读' : '开始/继续朗读'}
+            onClick={() => props.onPlayPause()}
+            class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500 font-semibold text-zinc-950 transition hover:bg-amber-400 active:scale-95"
+          >
+            {isBusy() ? '…' : isPlaying() ? '❚❚' : '▶'}
+          </button>
 
-            <div class="mx-1 flex min-w-0 flex-1 flex-col overflow-hidden">
-              <span class="truncate text-xs font-medium text-zinc-100">
-                {props.snapshot.document?.title || 'WebReader'}
-              </span>
-              <div class="mt-0.5 flex min-w-0 items-center gap-1.5 text-[11px] text-zinc-400">
+          <button
+            type="button"
+            title="下一段"
+            onClick={() => props.onStep(1)}
+            class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-zinc-300 transition hover:bg-zinc-800 hover:text-white"
+          >
+            ›
+          </button>
+
+          <div class="mx-1 flex min-w-0 flex-1 flex-col overflow-hidden">
+            <span class="truncate text-xs font-medium text-zinc-100">
+              {props.snapshot.document?.title || 'WebReader'}
+            </span>
+            <div class="mt-0.5 flex min-w-0 items-center gap-1.5 text-[11px] text-zinc-400">
+              <span
+                title={`${engineLabel()} · ${STATUS_PHASE_LABELS[props.snapshot.status]}`}
+                class="inline-flex min-w-0 items-center gap-1 rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] font-medium text-amber-300"
+              >
                 <span
-                  title={`${engineLabel()} · ${STATUS_PHASE_LABELS[props.snapshot.status]}`}
-                  class="inline-flex min-w-0 items-center gap-1 rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] font-medium text-amber-300"
-                >
-                  <span
-                    class={[
-                      'h-1.5 w-1.5 shrink-0 rounded-full',
-                      {
-                        'bg-emerald-400': props.snapshot.status === 'playing',
-                        'animate-pulse bg-amber-400': isBusy(),
-                        'bg-red-400': props.snapshot.status === 'error',
-                        'bg-zinc-500':
-                          props.snapshot.status === 'idle' || props.snapshot.status === 'paused',
-                      },
-                    ]}
-                  />
-                  <span class="truncate">{engineLabel()}</span>
-                </span>
-                <span class="shrink-0 whitespace-nowrap tabular-nums">{activeStep()}</span>
-              </div>
+                  class={[
+                    'h-1.5 w-1.5 shrink-0 rounded-full',
+                    {
+                      'bg-emerald-400': props.snapshot.status === 'playing',
+                      'animate-pulse bg-amber-400': isBusy(),
+                      'bg-red-400': props.snapshot.status === 'error',
+                      'bg-zinc-500':
+                        props.snapshot.status === 'idle' || props.snapshot.status === 'paused',
+                    },
+                  ]}
+                />
+                <span class="truncate">{engineLabel()}</span>
+              </span>
+              <span class="shrink-0 whitespace-nowrap tabular-nums">{activeStep()}</span>
             </div>
-
-            <button
-              type="button"
-              title="切换语速"
-              onClick={() => props.onCycleRate()}
-              class="shrink-0 whitespace-nowrap rounded-lg border border-zinc-700 px-2 py-1 text-[11px] font-medium text-zinc-200 transition hover:border-zinc-500 hover:bg-zinc-800"
-            >
-              {props.rate.toFixed(2).replace(/\.00$/, '')}×
-            </button>
-
-            <button
-              type="button"
-              title="展开侧边栏（查看正文与设置）"
-              onClick={() => props.onOpenSidePanel()}
-              class="flex h-8 shrink-0 items-center justify-center whitespace-nowrap rounded-lg border border-zinc-700 px-2.5 text-xs text-zinc-200 transition active:scale-95 hover:border-amber-400/60 hover:bg-zinc-800 hover:text-amber-300"
-            >
-              正文
-            </button>
-
-            <button
-              type="button"
-              title="停止并收起为悬浮按钮"
-              onClick={() => props.onClose()}
-              class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-zinc-400 transition hover:bg-zinc-800 hover:text-white"
-            >
-              ×
-            </button>
           </div>
-        </Show>
+
+          <button
+            type="button"
+            title="切换语速"
+            onClick={() => props.onCycleRate()}
+            class="shrink-0 whitespace-nowrap rounded-lg border border-zinc-700 px-2 py-1 text-[11px] font-medium text-zinc-200 transition hover:border-zinc-500 hover:bg-zinc-800"
+          >
+            {props.rate.toFixed(2).replace(/\.00$/, '')}×
+          </button>
+
+          <button
+            type="button"
+            title="展开侧边栏（查看正文与设置）"
+            onClick={() => props.onOpenSidePanel()}
+            class="flex h-8 shrink-0 items-center justify-center whitespace-nowrap rounded-lg border border-zinc-700 px-2.5 text-xs text-zinc-200 transition active:scale-95 hover:border-amber-400/60 hover:bg-zinc-800 hover:text-amber-300"
+          >
+            正文
+          </button>
+
+          <button
+            type="button"
+            title="停止并收起为悬浮按钮"
+            onClick={() => props.onClose()}
+            class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-zinc-400 transition hover:bg-zinc-800 hover:text-white"
+          >
+            ×
+          </button>
+        </div>
       </div>
     </div>
   );
