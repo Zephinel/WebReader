@@ -386,6 +386,34 @@ async function withTimeout<T>(promise: Promise<T>, ms: number, label: string): P
   }
 }
 
+function resolveModelsDiscoveryUrl(baseUrl: string): string {
+  const normalized = normalizeBaseUrl(baseUrl);
+  // OpenCode Inference exposes its live model catalog at `/inference/go/v1/models` and
+  // `/inference/v1/models`, whereas chat completions live under `/openai/v1`.
+  if (normalized === 'https://opencode.ai/inference/go/openai/v1') {
+    return 'https://opencode.ai/inference/go/v1/models';
+  }
+  if (normalized === 'https://opencode.ai/inference/openai/v1') {
+    return 'https://opencode.ai/inference/v1/models';
+  }
+  return `${normalized}/models`;
+}
+
+function buildProviderHeaders(config: LlmConfig, includeContentType: boolean): Record<string, string> {
+  const headers: Record<string, string> = {};
+  if (includeContentType) {
+    headers['Content-Type'] = 'application/json';
+  }
+  if (config.apiKey.trim()) {
+    headers.Authorization = `Bearer ${config.apiKey.trim()}`;
+  }
+  // OpenCode Go expects a stable session identifier header on requests.
+  if (config.baseUrl.includes('opencode.ai/inference/go')) {
+    headers['x-opencode-session'] = 'ses_webreader';
+  }
+  return headers;
+}
+
 async function promptOpenAiCompatible(
   config: LlmConfig,
   systemPrompt: string,
@@ -402,12 +430,7 @@ async function promptOpenAiCompatible(
     throw new Error('请先填写 LLM Model 名称');
   }
 
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-  };
-  if (config.apiKey.trim()) {
-    headers.Authorization = `Bearer ${config.apiKey.trim()}`;
-  }
+  const headers = buildProviderHeaders(config, true);
 
   const buildBody = (withResponseFormat: boolean) =>
     JSON.stringify({
@@ -522,12 +545,10 @@ export async function testLlmConnection(
   const timer = setTimeout(() => controller.abort(), isLocal ? 2000 : 5000);
 
   try {
-    const headers: Record<string, string> = {};
-    if (config.apiKey.trim()) {
-      headers.Authorization = `Bearer ${config.apiKey.trim()}`;
-    }
+    const headers = buildProviderHeaders(config, false);
+    const modelsUrl = resolveModelsDiscoveryUrl(baseUrl);
 
-    const res = await fetchImpl(`${baseUrl}/models`, {
+    const res = await fetchImpl(modelsUrl, {
       method: 'GET',
       headers,
       signal: controller.signal,
@@ -536,12 +557,24 @@ export async function testLlmConnection(
 
     if (res.ok) {
       const data = (await res.json().catch(() => null)) as
-        | { data?: Array<{ id?: string }> }
+        | {
+            data?: Array<{
+              id?: string;
+              type?: string;
+              api?: { 'chat-completions'?: { base_url?: string } };
+            }>;
+          }
         | null;
+      const isOpenCode = baseUrl.includes('opencode.ai/inference');
       const models = Array.isArray(data?.data)
         ? data.data
-            .map((m) => (typeof m?.id === 'string' ? m.id : ''))
-            .filter(Boolean)
+            .filter((m) => {
+              if (!m?.id) return false;
+              if (m.id.includes('embedding')) return false;
+              if (isOpenCode && m.api && !m.api['chat-completions']?.base_url) return false;
+              return true;
+            })
+            .map((m) => m.id!)
             .slice(0, 30)
         : undefined;
       const count = models ? models.length : null;

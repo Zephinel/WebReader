@@ -24,6 +24,8 @@ export type LlmPresetId =
   | 'chrome-ai'
   | 'ollama'
   | 'lm-studio'
+  | 'opencode-go'
+  | 'opencode-zen'
   | 'deepseek'
   | 'openai'
   | 'gemini'
