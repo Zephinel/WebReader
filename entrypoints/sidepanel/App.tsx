@@ -8,7 +8,9 @@ import {
 import {
   formatBytes,
   KOKORO_VOICES,
+  LLM_PROVIDER_PRESETS,
   MILI_VOICES,
+  resolveLlmPreset,
   SIDECAR_KOKORO_VOICES,
   SIDECAR_QWEN3_VOICES,
 } from '../../src/shared/catalog';
@@ -19,16 +21,14 @@ import {
 import {
   createRecommendedSettings,
   DEFAULT_SETTINGS,
-  LM_STUDIO_LLM_PRESET,
   mergeSettings,
   MLX_KOKORO_SIDECAR_PRESET,
   MLX_QWEN3_SIDECAR_PRESET,
-  OLLAMA_LLM_PRESET,
 } from '../../src/shared/storage';
 import type {
   CodeBlockPolicy,
   KokoroDevicePreference,
-  LlmProviderId,
+  LlmPresetId,
   LocalModelId,
   LocalModelStatusMap,
   MiliVoiceId,
@@ -94,12 +94,7 @@ const INITIAL_MODEL_STATUSES: LocalModelStatusMap = {
 };
 
 const QUICK_RATES = [1.0, 1.25, 1.5, 1.75] as const;
-
-const LLM_PROVIDER_LABELS: Record<LlmProviderId, string> = {
-  'chrome-ai': 'Chrome 内置 AI',
-  ollama: '本机 Ollama',
-  'openai-compatible': '远程 API',
-};
+const CUSTOM_MODEL_SENTINEL = '__custom__';
 
 async function ensureRemoteOriginPermission(baseUrl: string): Promise<boolean> {
   if (typeof chrome === 'undefined' || !chrome.permissions?.request) return true;
@@ -132,6 +127,8 @@ export function App() {
   const [testingSidecar, setTestingSidecar] = createSignal(false);
   const [llmTest, setLlmTest] = createSignal<LlmHealthResult | null>(null);
   const [testingLlm, setTestingLlm] = createSignal(false);
+  const [discoveredLlmModels, setDiscoveredLlmModels] = createSignal<string[]>([]);
+  const [customModelMode, setCustomModelMode] = createSignal(false);
   const [downloadingChromeAi, setDownloadingChromeAi] = createSignal(false);
   const [chromeAiDownloadPct, setChromeAiDownloadPct] = createSignal(0);
   const [localRefining, setLocalRefining] = createSignal(false);
@@ -181,7 +178,12 @@ export function App() {
         type: 'TEST_LLM',
         config: cfg,
       } satisfies RuntimeMessage)) as LlmHealthResult | undefined;
-      if (res) setLlmTest(res);
+      if (res) {
+        setLlmTest(res);
+        if (res.models && res.models.length > 0) {
+          setDiscoveredLlmModels(res.models);
+        }
+      }
     } finally {
       setTestingLlm(false);
     }
@@ -400,6 +402,43 @@ export function App() {
       return [{ id: current, label: `${current}（自定义）` }, ...base];
     }
     return base;
+  };
+
+  const activeLlmPreset = () => resolveLlmPreset(settings().llm);
+
+  const llmModelOptions = () => {
+    const preset = activeLlmPreset();
+    const items: Array<{ id: string; label: string }> = [...preset.models];
+    const seen = new Set(items.map((m) => m.id));
+    for (const id of discoveredLlmModels()) {
+      if (!seen.has(id)) {
+        seen.add(id);
+        items.push({ id, label: id });
+      }
+    }
+    const current = settings().llm.model.trim();
+    if (current && !seen.has(current)) {
+      items.unshift({ id: current, label: `${current}（当前）` });
+    }
+    return items;
+  };
+
+  const selectLlmPreset = (presetId: LlmPresetId) => {
+    const preset = LLM_PROVIDER_PRESETS.find((p) => p.id === presetId);
+    if (!preset) return;
+    setLlmTest(null);
+    setDiscoveredLlmModels([]);
+    setCustomModelMode(preset.id === 'custom');
+    void patchSettings({
+      llm: {
+        ...settings().llm,
+        presetId: preset.id,
+        provider: preset.provider,
+        baseUrl: preset.id === 'custom' ? settings().llm.baseUrl : preset.baseUrl,
+        model: preset.defaultModel || settings().llm.model,
+        apiKey: preset.needsApiKey ? settings().llm.apiKey : '',
+      },
+    });
   };
 
   const activeEngineLabel = () => formatEngineStatusLine(snapshot());
@@ -1132,7 +1171,7 @@ export function App() {
             >
               <span class="font-medium">AI 正文精筛（可选）</span>
               <span class="text-[11px] text-zinc-500">
-                {LLM_PROVIDER_LABELS[settings().llm.provider]}
+                {activeLlmPreset().label.split('（')[0]}
                 {settings().llm.autoRefine ? ' · 自动' : ''} · {showLlmSettings() ? '收起 ▴' : '展开 ▾'}
               </span>
             </button>
@@ -1144,25 +1183,124 @@ export function App() {
                 </p>
 
                 <label class="block space-y-1">
-                  <span class="text-[11px] text-zinc-400">LLM 后端</span>
+                  <span class="text-[11px] text-zinc-400">服务商</span>
                   <select
-                    value={settings().llm.provider}
-                    onChange={(e) => {
-                      const provider = e.currentTarget.value as LlmProviderId;
-                      setLlmTest(null);
-                      const patch =
-                        provider === 'ollama'
-                          ? { ...settings().llm, ...OLLAMA_LLM_PRESET }
-                          : { ...settings().llm, provider };
-                      void patchSettings({ llm: patch });
-                    }}
+                    value={activeLlmPreset().id}
+                    onChange={(e) => selectLlmPreset(e.currentTarget.value as LlmPresetId)}
                     class="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100"
                   >
-                    <option value="chrome-ai">Chrome 内置 AI（Gemini Nano，本地零配置）</option>
-                    <option value="ollama">本机 Ollama / LM Studio（localhost）</option>
-                    <option value="openai-compatible">远程 OpenAI 兼容 API</option>
+                    <optgroup label="本地免费（零外发）">
+                      <For each={LLM_PROVIDER_PRESETS.filter((p) => p.group === 'local')}>
+                        {(preset) => <option value={preset.id}>{preset.label}</option>}
+                      </For>
+                    </optgroup>
+                    <optgroup label="常见云端（填 Key 选模型即可）">
+                      <For each={LLM_PROVIDER_PRESETS.filter((p) => p.group === 'cloud')}>
+                        {(preset) => <option value={preset.id}>{preset.label}</option>}
+                      </For>
+                    </optgroup>
+                    <optgroup label="高级">
+                      <For each={LLM_PROVIDER_PRESETS.filter((p) => p.group === 'custom')}>
+                        {(preset) => <option value={preset.id}>{preset.label}</option>}
+                      </For>
+                    </optgroup>
                   </select>
                 </label>
+
+                <Show when={activeLlmPreset().id !== 'chrome-ai'}>
+                  <div class="space-y-2">
+                    <Show when={activeLlmPreset().id === 'custom'}>
+                      <label class="block space-y-1">
+                        <span class="text-[11px] text-zinc-400">Base URL</span>
+                        <input
+                          type="text"
+                          value={settings().llm.baseUrl}
+                          onInput={(e) =>
+                            void patchSettings({
+                              llm: { ...settings().llm, baseUrl: e.currentTarget.value },
+                            })
+                          }
+                          placeholder="https://api.example.com/v1"
+                          class="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-zinc-100"
+                        />
+                      </label>
+                    </Show>
+
+                    <Show
+                      when={activeLlmPreset().id !== 'custom' && !customModelMode()}
+                      fallback={
+                        <label class="block space-y-1">
+                          <div class="flex items-center justify-between">
+                            <span class="text-[11px] text-zinc-400">模型</span>
+                            <Show when={activeLlmPreset().id !== 'custom'}>
+                              <button
+                                type="button"
+                                onClick={() => setCustomModelMode(false)}
+                                class="text-[10px] text-amber-300 hover:underline"
+                              >
+                                返回列表选择
+                              </button>
+                            </Show>
+                          </div>
+                          <input
+                            type="text"
+                            value={settings().llm.model}
+                            onInput={(e) =>
+                              void patchSettings({
+                                llm: { ...settings().llm, model: e.currentTarget.value },
+                              })
+                            }
+                            placeholder="输入模型 ID（如 qwen2.5:7b）"
+                            class="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-zinc-100"
+                          />
+                        </label>
+                      }
+                    >
+                      <label class="block space-y-1">
+                        <span class="text-[11px] text-zinc-400">模型</span>
+                        <select
+                          value={settings().llm.model}
+                          onChange={(e) => {
+                            const val = e.currentTarget.value;
+                            if (val === CUSTOM_MODEL_SENTINEL) {
+                              setCustomModelMode(true);
+                              return;
+                            }
+                            void patchSettings({
+                              llm: { ...settings().llm, model: val },
+                            });
+                          }}
+                          class="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100"
+                        >
+                          <For each={llmModelOptions()}>
+                            {(m) => <option value={m.id}>{m.label}</option>}
+                          </For>
+                          <option value={CUSTOM_MODEL_SENTINEL}>自定义模型 ID…</option>
+                        </select>
+                      </label>
+                    </Show>
+
+                    <Show when={activeLlmPreset().needsApiKey}>
+                      <label class="block space-y-1">
+                        <div class="flex items-center justify-between">
+                          <span class="text-[11px] text-zinc-400">API Key</span>
+                          <span class="text-[10px] text-zinc-500">仅保存在本机浏览器</span>
+                        </div>
+                        <input
+                          type="password"
+                          value={settings().llm.apiKey}
+                          onInput={(e) =>
+                            void patchSettings({
+                              llm: { ...settings().llm, apiKey: e.currentTarget.value },
+                            })
+                          }
+                          placeholder="sk-..."
+                          class="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-zinc-100"
+                        />
+                      </label>
+                    </Show>
+                  </div>
+                </Show>
 
                 <div class="space-y-1.5">
                   <label class="flex cursor-pointer items-center gap-2 text-[11px] text-zinc-300">
@@ -1193,83 +1331,6 @@ export function App() {
                     代码块与表格生成口语化摘要
                   </label>
                 </div>
-
-                <Show when={settings().llm.provider !== 'chrome-ai'}>
-                  <div class="space-y-2">
-                    <Show when={settings().llm.provider === 'ollama'}>
-                      <div class="grid grid-cols-2 gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void patchSettings({
-                              llm: { ...settings().llm, ...OLLAMA_LLM_PRESET },
-                            })
-                          }
-                          class="rounded-md border border-zinc-800 bg-zinc-950 px-2 py-1 text-[11px] text-zinc-300 hover:border-zinc-700"
-                        >
-                          Ollama (11434)
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void patchSettings({
-                              llm: { ...settings().llm, ...LM_STUDIO_LLM_PRESET },
-                            })
-                          }
-                          class="rounded-md border border-zinc-800 bg-zinc-950 px-2 py-1 text-[11px] text-zinc-300 hover:border-zinc-700"
-                        >
-                          LM Studio (1234)
-                        </button>
-                      </div>
-                    </Show>
-
-                    <label class="block space-y-1">
-                      <span class="text-[11px] text-zinc-400">Base URL</span>
-                      <input
-                        type="text"
-                        value={settings().llm.baseUrl}
-                        onInput={(e) =>
-                          void patchSettings({
-                            llm: { ...settings().llm, baseUrl: e.currentTarget.value },
-                          })
-                        }
-                        placeholder="http://127.0.0.1:11434/v1"
-                        class="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-zinc-100"
-                      />
-                    </label>
-
-                    <label class="block space-y-1">
-                      <span class="text-[11px] text-zinc-400">Model</span>
-                      <input
-                        type="text"
-                        value={settings().llm.model}
-                        onInput={(e) =>
-                          void patchSettings({
-                            llm: { ...settings().llm, model: e.currentTarget.value },
-                          })
-                        }
-                        placeholder="qwen2.5:7b / gpt-4o-mini"
-                        class="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-zinc-100"
-                      />
-                    </label>
-
-                    <Show when={settings().llm.provider === 'openai-compatible'}>
-                      <label class="block space-y-1">
-                        <span class="text-[11px] text-zinc-400">API Key</span>
-                        <input
-                          type="password"
-                          value={settings().llm.apiKey}
-                          onInput={(e) =>
-                            void patchSettings({
-                              llm: { ...settings().llm, apiKey: e.currentTarget.value },
-                            })
-                          }
-                          class="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-zinc-100"
-                        />
-                      </label>
-                    </Show>
-                  </div>
-                </Show>
 
                 <div class="space-y-2 pt-0.5">
                   <div class="flex flex-wrap items-center gap-2">

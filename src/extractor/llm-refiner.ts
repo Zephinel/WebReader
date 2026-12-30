@@ -11,6 +11,8 @@ export interface LlmHealthResult {
   latencyMs: number;
   /** Chrome Built-in AI availability state ('available' | 'downloadable' | 'downloading' | 'unavailable') */
   chromeAiAvailability?: string;
+  /** Discovered model IDs from /v1/models when available */
+  models?: string[];
 }
 
 export interface RefinementProgress {
@@ -533,8 +535,16 @@ export async function testLlmConnection(
     const latencyMs = Date.now() - startedAt;
 
     if (res.ok) {
-      const data = (await res.json().catch(() => null)) as { data?: unknown[] } | null;
-      const count = Array.isArray(data?.data) ? data.data.length : null;
+      const data = (await res.json().catch(() => null)) as
+        | { data?: Array<{ id?: string }> }
+        | null;
+      const models = Array.isArray(data?.data)
+        ? data.data
+            .map((m) => (typeof m?.id === 'string' ? m.id : ''))
+            .filter(Boolean)
+            .slice(0, 30)
+        : undefined;
+      const count = models ? models.length : null;
       return {
         ok: true,
         message:
@@ -542,6 +552,7 @@ export async function testLlmConnection(
             ? `连接成功（发现 ${count} 个模型，${latencyMs} ms）`
             : `连接成功（HTTP ${res.status}，${latencyMs} ms）`,
         latencyMs,
+        models,
       };
     }
     if (res.status === 404) {

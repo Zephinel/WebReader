@@ -20,6 +20,20 @@ export type NoticeKind = 'info' | 'progress' | 'success' | 'warning';
 
 export type LlmProviderId = 'chrome-ai' | 'ollama' | 'openai-compatible';
 
+export type LlmPresetId =
+  | 'chrome-ai'
+  | 'ollama'
+  | 'lm-studio'
+  | 'deepseek'
+  | 'openai'
+  | 'gemini'
+  | 'qwen'
+  | 'zhipu'
+  | 'kimi'
+  | 'openrouter'
+  | 'siliconflow'
+  | 'custom';
+
 export type RefinementStatus = 'idle' | 'refining' | 'done' | 'error';
 
 export interface ActiveNotice {
@@ -88,6 +102,7 @@ export interface LlmConfig {
   autoRefine: boolean;
   rewriteComplexBlocks: boolean;
   provider: LlmProviderId;
+  presetId?: LlmPresetId;
   baseUrl: string;
   model: string;
   apiKey: string;
