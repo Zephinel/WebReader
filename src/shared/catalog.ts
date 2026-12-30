@@ -213,10 +213,11 @@ export const CLOUD_TTS_PRESETS: ReadonlyArray<CloudTtsPreset> = [
   },
 ];
 
-export function resolveCloudTtsPreset(config: {
+export function resolveCloudTtsPreset(config?: {
   presetId?: CloudTtsPresetId;
   baseUrl?: string;
 }): CloudTtsPreset {
+  if (!config) return CLOUD_TTS_PRESETS[0]!;
   if (config.presetId) {
     const exact = CLOUD_TTS_PRESETS.find((p) => p.id === config.presetId);
     if (exact) return exact;
@@ -439,11 +440,12 @@ export const LLM_PROVIDER_PRESETS: ReadonlyArray<LlmProviderPreset> = [
   },
 ];
 
-export function resolveLlmPreset(config: {
-  provider: LlmProviderId;
+export function resolveLlmPreset(config?: {
+  provider?: LlmProviderId;
   presetId?: LlmPresetId;
-  baseUrl: string;
+  baseUrl?: string;
 }): LlmProviderPreset {
+  if (!config) return LLM_PROVIDER_PRESETS[0]!;
   if (config.presetId) {
     const exact = LLM_PROVIDER_PRESETS.find((p) => p.id === config.presetId);
     if (exact) return exact;
@@ -451,7 +453,7 @@ export function resolveLlmPreset(config: {
   if (config.provider === 'chrome-ai') {
     return LLM_PROVIDER_PRESETS[0]!;
   }
-  const normalizedUrl = config.baseUrl.trim().replace(/\/+$/, '').toLowerCase();
+  const normalizedUrl = (config.baseUrl ?? '').trim().replace(/\/+$/, '').toLowerCase();
   const byUrl = LLM_PROVIDER_PRESETS.find(
     (p) => p.baseUrl && p.baseUrl.toLowerCase() === normalizedUrl,
   );

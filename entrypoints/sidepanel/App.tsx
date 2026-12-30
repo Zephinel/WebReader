@@ -123,11 +123,13 @@ function isSameDocument(
   );
 }
 
-function sameStringArray(a: string[], b: string[]): boolean {
-  if (a === b) return true;
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i += 1) {
-    if (a[i] !== b[i]) return false;
+function sameStringArray(a?: string[], b?: string[]): boolean {
+  const listA = a ?? [];
+  const listB = b ?? [];
+  if (listA === listB) return true;
+  if (listA.length !== listB.length) return false;
+  for (let i = 0; i < listA.length; i += 1) {
+    if (listA[i] !== listB[i]) return false;
   }
   return true;
 }
@@ -136,18 +138,23 @@ function mergeSnapshotPreservingDoc(
   prev: PlaybackSnapshot,
   next: PlaybackSnapshot,
 ): PlaybackSnapshot {
+  const prevRefinements = prev.refinements ?? {};
+  const nextRefinements = next.refinements ?? {};
+  const prevSkipped = prev.skippedBlockIds ?? [];
+  const nextSkipped = next.skippedBlockIds ?? [];
+
   const sameDoc = isSameDocument(prev.document, next.document);
-  const sameSkipped = sameStringArray(prev.skippedBlockIds, next.skippedBlockIds);
+  const sameSkipped = sameStringArray(prevSkipped, nextSkipped);
   const sameRefinementStatus =
     prev.refinementStatus === next.refinementStatus &&
-    Object.keys(prev.refinements).length === Object.keys(next.refinements).length;
+    Object.keys(prevRefinements).length === Object.keys(nextRefinements).length;
 
-  if (!sameDoc && !sameSkipped && !sameRefinementStatus) return next;
   return {
+    ...EMPTY_SNAPSHOT,
     ...next,
     document: sameDoc ? prev.document : next.document,
-    skippedBlockIds: sameSkipped ? prev.skippedBlockIds : next.skippedBlockIds,
-    refinements: sameDoc && sameRefinementStatus ? prev.refinements : next.refinements,
+    skippedBlockIds: sameSkipped ? prevSkipped : nextSkipped,
+    refinements: sameDoc && sameRefinementStatus ? prevRefinements : nextRefinements,
   };
 }
 
@@ -358,7 +365,7 @@ export function App() {
       if (res?.snapshot) {
         setSnapshot((prev) => mergeSnapshotPreservingDoc(prev, res.snapshot!));
       }
-      if (res?.settings) setSettings(res.settings);
+      if (res?.settings) setSettings(mergeSettings(DEFAULT_SETTINGS, res.settings));
     });
 
     const onMessage = (message: RuntimeMessage) => {
@@ -420,7 +427,7 @@ export function App() {
       type: 'UPDATE_SETTINGS',
       patch,
     } satisfies RuntimeMessage)) as { ok: boolean; settings?: WebReaderSettings } | undefined;
-    if (res?.settings) setSettings(res.settings);
+    if (res?.settings) setSettings(mergeSettings(DEFAULT_SETTINGS, res.settings));
   };
 
   const selectRoutingMode = (mode: TtsRoutingMode) => {
