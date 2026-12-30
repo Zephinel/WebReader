@@ -15,14 +15,32 @@ export interface QueueProgressEvent {
   errorMessage?: string | null;
 }
 
+interface SynthesizedItem {
+  payload: AudioPayload;
+  providerId: TtsProviderId;
+  notice: string | null;
+}
+
+export type AudioPlayerFn = (
+  buffer: ArrayBuffer,
+  signal: AbortSignal,
+  onStarted: () => void,
+) => Promise<void>;
+
 /**
- * Double-buffered sentence playback controller running inside the MV3 Offscreen Document.
- * Synthesizes upcoming sentences ahead of playback (`prefetchDepth = 2`) for decoded audio
- * providers while supporting immediate cancellation on jump/stop.
+ * Streaming sentence playback controller running inside the MV3 Offscreen Document.
+ *
+ * Scheduling strategy optimized for single-GPU / CPU local TTS:
+ * 1. Synthesize the current sentence exclusively first (zero contention on TTFA).
+ * 2. The instant playback starts, run a serial background prefetcher (concurrency = 1,
+ *    up to `prefetchAhead = 2` sentences ahead) so upcoming sentences generate while
+ *    the current sentence plays without fighting over the GPU.
+ * 3. Emit `status: 'playing'` right when audio output actually starts.
  */
 export class StreamingAudioQueue {
   private router: TtsRouter;
   private onProgress: (event: QueueProgressEvent) => void;
+  private customPlayer?: AudioPlayerFn;
   private audioCtx: AudioContext | null = null;
   private currentSource: AudioBufferSourceNode | null = null;
   private activeDirectProvider: TtsProvider | null = null;
@@ -30,10 +48,16 @@ export class StreamingAudioQueue {
   private paused = false;
   private rate = 1.0;
   private generation = 0;
+  private prefetchAhead = 2;
 
-  constructor(router: TtsRouter, onProgress: (event: QueueProgressEvent) => void) {
+  constructor(
+    router: TtsRouter,
+    onProgress: (event: QueueProgressEvent) => void,
+    customPlayer?: AudioPlayerFn,
+  ) {
     this.router = router;
     this.onProgress = onProgress;
+    this.customPlayer = customPlayer;
   }
 
   private ensureAudioContext(): AudioContext {
@@ -110,45 +134,106 @@ export class StreamingAudioQueue {
       return;
     }
 
-    const prefetchCache = new Map<
-      number,
-      Promise<{ payload: AudioPayload; providerId: TtsProviderId; notice: string | null }>
-    >();
+    const readyCache = new Map<number, SynthesizedItem>();
+    const inFlight = new Map<number, Promise<SynthesizedItem>>();
+    let currentPlayingPos = 0;
+    let prefetchLoopRunning = false;
 
-    const schedulePrefetch = (pos: number) => {
+    const synthesizeAt = (pos: number): Promise<SynthesizedItem> => {
+      const existing = inFlight.get(pos);
+      if (existing) return existing;
+
       const target = playable[pos];
-      if (!target || prefetchCache.has(pos)) return;
-      const task = (async () => {
+      if (!target) {
+        return Promise.reject(new Error('OUT_OF_RANGE'));
+      }
+
+      const task = (async (): Promise<SynthesizedItem> => {
         const decision = await this.router.resolve(target, settings);
         if (decision.provider.mode !== 'audio' || !decision.provider.synthesize) {
-          throw new Error('NOT_PREFETCHABLE');
+          throw new Error('NOT_AUDIO_PROVIDER');
         }
         const payload = await decision.provider.synthesize(target, {
           rate: this.rate,
           voice: settings.sidecar.voice,
           signal: controller.signal,
         });
-        return { payload, providerId: decision.provider.id, notice: decision.noticeMessage };
+        const item: SynthesizedItem = {
+          payload,
+          providerId: decision.provider.id,
+          notice: decision.noticeMessage,
+        };
+        readyCache.set(pos, item);
+        return item;
       })();
-      // Prevent unhandled rejection if aborted or skipped before awaited.
+
       task.catch(() => {});
-      prefetchCache.set(pos, task);
+      task.finally(() => {
+        inFlight.delete(pos);
+      });
+      inFlight.set(pos, task);
+      return task;
+    };
+
+    /**
+     * Serial background prefetcher (concurrency = 1): fills up to `prefetchAhead`
+     * sentences ahead of `currentPlayingPos` one at a time while audio is playing.
+     */
+    const pumpPrefetch = () => {
+      if (prefetchLoopRunning || controller.signal.aborted || runId !== this.generation) return;
+      prefetchLoopRunning = true;
+
+      void (async () => {
+        try {
+          while (!controller.signal.aborted && runId === this.generation) {
+            let nextPos: number | null = null;
+            const upper = Math.min(playable.length - 1, currentPlayingPos + this.prefetchAhead);
+            for (let p = currentPlayingPos + 1; p <= upper; p += 1) {
+              if (!readyCache.has(p) && !inFlight.has(p)) {
+                nextPos = p;
+                break;
+              }
+            }
+            if (nextPos === null) break;
+            try {
+              await synthesizeAt(nextPos);
+            } catch {
+              // Stop background prefetching on provider error; foreground loop will handle fallback.
+              break;
+            }
+          }
+        } finally {
+          prefetchLoopRunning = false;
+        }
+      })();
     };
 
     try {
       for (let pos = 0; pos < playable.length; pos += 1) {
         if (controller.signal.aborted || runId !== this.generation) return;
 
+        currentPlayingPos = pos;
         const chunk = playable[pos];
         if (!chunk) continue;
+
+        // If already prefetched, play immediately without flashing 'loading'.
+        const cached = readyCache.get(pos);
+        if (cached) {
+          readyCache.delete(pos);
+          await this.playAudioAndNotify(
+            chunk,
+            cached,
+            controller.signal,
+            runId,
+            () => pumpPrefetch(),
+          );
+          continue;
+        }
+
         const decision = await this.router.resolve(chunk, settings);
         if (controller.signal.aborted || runId !== this.generation) return;
 
         if (decision.provider.mode === 'audio' && decision.provider.synthesize) {
-          // Prefetch next 2 sentences while synthesizing/playing current sentence.
-          schedulePrefetch(pos + 1);
-          schedulePrefetch(pos + 2);
-
           this.onProgress({
             chunkIndex: chunk.index,
             blockId: chunk.blockId,
@@ -157,28 +242,12 @@ export class StreamingAudioQueue {
             noticeMessage: decision.noticeMessage,
           });
 
-          let payload: AudioPayload;
-          let activeEngine: TtsProviderId = decision.provider.id;
-          let notice = decision.noticeMessage;
-
+          let item: SynthesizedItem;
           try {
-            const prefetched = prefetchCache.get(pos);
-            if (prefetched) {
-              const res = await prefetched;
-              payload = res.payload;
-              activeEngine = res.providerId;
-              notice = res.notice;
-              prefetchCache.delete(pos);
-            } else {
-              payload = await decision.provider.synthesize(chunk, {
-                rate: this.rate,
-                voice: settings.sidecar.voice,
-                signal: controller.signal,
-              });
-            }
+            item = await synthesizeAt(pos);
+            readyCache.delete(pos);
           } catch (err) {
             if (controller.signal.aborted || runId !== this.generation) return;
-            // Graceful runtime fallback to Web Speech API if Sidecar fails mid-session.
             const fallback = this.router.get('web-speech');
             if (fallback?.speakDirect) {
               this.onProgress({
@@ -198,15 +267,13 @@ export class StreamingAudioQueue {
 
           if (controller.signal.aborted || runId !== this.generation) return;
 
-          this.onProgress({
-            chunkIndex: chunk.index,
-            blockId: chunk.blockId,
-            activeEngine,
-            status: this.paused ? 'paused' : 'playing',
-            noticeMessage: notice,
-          });
-
-          await this.playEncodedAudio(payload.buffer, controller.signal);
+          await this.playAudioAndNotify(
+            chunk,
+            item,
+            controller.signal,
+            runId,
+            () => pumpPrefetch(),
+          );
         } else if (decision.provider.speakDirect) {
           this.onProgress({
             chunkIndex: chunk.index,
@@ -249,7 +316,38 @@ export class StreamingAudioQueue {
     }
   }
 
-  private async playEncodedAudio(buffer: ArrayBuffer, signal: AbortSignal): Promise<void> {
+  private async playAudioAndNotify(
+    chunk: SpeechChunk,
+    item: SynthesizedItem,
+    signal: AbortSignal,
+    runId: number,
+    onPlaybackStarted: () => void,
+  ): Promise<void> {
+    const notifyStarted = () => {
+      if (signal.aborted || runId !== this.generation) return;
+      this.onProgress({
+        chunkIndex: chunk.index,
+        blockId: chunk.blockId,
+        activeEngine: item.providerId,
+        status: this.paused ? 'paused' : 'playing',
+        noticeMessage: item.notice,
+      });
+      onPlaybackStarted();
+    };
+
+    if (this.customPlayer) {
+      await this.customPlayer(item.payload.buffer, signal, notifyStarted);
+      return;
+    }
+
+    await this.playEncodedAudio(item.payload.buffer, signal, notifyStarted);
+  }
+
+  private async playEncodedAudio(
+    buffer: ArrayBuffer,
+    signal: AbortSignal,
+    onStarted: () => void,
+  ): Promise<void> {
     const ctx = this.ensureAudioContext();
     if (ctx.state === 'suspended' && !this.paused) {
       await ctx.resume();
@@ -285,6 +383,7 @@ export class StreamingAudioQueue {
       };
 
       source.start(0);
+      onStarted();
     });
   }
 }

@@ -9,9 +9,15 @@ import type {
 import { testSidecarConnection } from '../src/tts/openai-sidecar-provider';
 
 const OFFSCREEN_URL = '/offscreen.html';
+const SESSION_STORE_KEY = 'webreader_session_state_v1';
 
 interface TabSession {
   snapshot: PlaybackSnapshot;
+}
+
+interface PersistedSessionState {
+  activeTabId: number | null;
+  sessions: Record<string, PlaybackSnapshot>;
 }
 
 function createEmptySnapshot(tabId: number | null): PlaybackSnapshot {
@@ -33,6 +39,43 @@ export default defineBackground(() => {
   const sessions = new Map<number, TabSession>();
   let activeTabId: number | null = null;
   let offscreenCreating: Promise<void> | null = null;
+  let hydrated = false;
+
+  async function hydrateFromSessionStorage(): Promise<void> {
+    if (hydrated || !chrome.storage?.session) return;
+    hydrated = true;
+    try {
+      const data = await chrome.storage.session.get(SESSION_STORE_KEY);
+      const saved = data[SESSION_STORE_KEY] as PersistedSessionState | undefined;
+      if (!saved) return;
+      if (typeof saved.activeTabId === 'number') {
+        activeTabId = saved.activeTabId;
+      }
+      for (const [key, snap] of Object.entries(saved.sessions ?? {})) {
+        const id = Number(key);
+        if (!Number.isNaN(id) && !sessions.has(id)) {
+          sessions.set(id, { snapshot: snap });
+        }
+      }
+    } catch {
+      // Ignore storage.session errors in restricted environments.
+    }
+  }
+
+  async function persistSessionState(): Promise<void> {
+    if (!chrome.storage?.session) return;
+    const record: Record<string, PlaybackSnapshot> = {};
+    for (const [id, session] of sessions.entries()) {
+      record[String(id)] = session.snapshot;
+    }
+    try {
+      await chrome.storage.session.set({
+        [SESSION_STORE_KEY]: { activeTabId, sessions: record } satisfies PersistedSessionState,
+      });
+    } catch {
+      // Ignore quota/session storage failures.
+    }
+  }
 
   function getSession(tabId: number): TabSession {
     let session = sessions.get(tabId);
@@ -67,6 +110,7 @@ export default defineBackground(() => {
   }
 
   async function broadcastState(tabId: number): Promise<void> {
+    await persistSessionState();
     const { snapshot } = getSession(tabId);
     const msg: RuntimeMessage = { type: 'STATE_UPDATED', snapshot };
     chrome.tabs.sendMessage(tabId, msg).catch(() => {});
@@ -119,6 +163,7 @@ export default defineBackground(() => {
     await ensureOffscreenDocument();
     await chrome.runtime.sendMessage({
       type: 'OFFSCREEN_PLAY',
+      tabId,
       chunks,
       startIndex: clampedIndex,
       settings,
@@ -215,6 +260,7 @@ export default defineBackground(() => {
     }
 
     const handle = async (): Promise<unknown> => {
+      await hydrateFromSessionStorage();
       switch (rawMessage.type) {
         case 'GET_STATE': {
           const tabId = await resolveTargetTabId(sender, rawMessage.tabId);
@@ -356,8 +402,10 @@ export default defineBackground(() => {
         }
 
         case 'OFFSCREEN_PROGRESS': {
-          if (activeTabId === null) return { ok: true };
-          const session = getSession(activeTabId);
+          const targetTabId = rawMessage.tabId >= 0 ? rawMessage.tabId : activeTabId;
+          if (targetTabId === null) return { ok: true };
+          activeTabId = targetTabId;
+          const session = getSession(targetTabId);
           session.snapshot = {
             ...session.snapshot,
             status: rawMessage.status,
@@ -367,7 +415,7 @@ export default defineBackground(() => {
             noticeMessage: rawMessage.noticeMessage ?? session.snapshot.noticeMessage,
             errorMessage: rawMessage.errorMessage ?? null,
           };
-          await broadcastState(activeTabId);
+          await broadcastState(targetTabId);
           return { ok: true };
         }
 

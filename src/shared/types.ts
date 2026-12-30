@@ -82,9 +82,9 @@ export type RuntimeMessage =
   | { type: 'OPEN_SIDEPANEL' }
   | { type: 'TEST_SIDECAR'; config: SidecarConfig }
   | { type: 'STATE_UPDATED'; snapshot: PlaybackSnapshot }
-  | { type: 'OFFSCREEN_PLAY'; chunks: SpeechChunk[]; startIndex: number; settings: WebReaderSettings; skippedBlockIds: string[] }
+  | { type: 'OFFSCREEN_PLAY'; tabId: number; chunks: SpeechChunk[]; startIndex: number; settings: WebReaderSettings; skippedBlockIds: string[] }
   | { type: 'OFFSCREEN_PAUSE' }
   | { type: 'OFFSCREEN_RESUME' }
   | { type: 'OFFSCREEN_STOP' }
   | { type: 'OFFSCREEN_SET_RATE'; rate: number }
-  | { type: 'OFFSCREEN_PROGRESS'; chunkIndex: number; blockId: string; activeEngine: TtsProviderId; status: PlaybackStatus; noticeMessage?: string | null; errorMessage?: string | null };
+  | { type: 'OFFSCREEN_PROGRESS'; tabId: number; chunkIndex: number; blockId: string; activeEngine: TtsProviderId; status: PlaybackStatus; noticeMessage?: string | null; errorMessage?: string | null };

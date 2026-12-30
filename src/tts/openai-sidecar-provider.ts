@@ -96,7 +96,7 @@ export class OpenAiSidecarProvider implements TtsProvider {
     if (!config.enabled || !normalizeBaseUrl(config.baseUrl)) return false;
 
     const now = Date.now();
-    if (now - this.lastHealthyAt < 8_000) {
+    if (now - this.lastHealthyAt < 60_000) {
       return this.lastHealthy;
     }
 

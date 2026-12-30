@@ -6,6 +6,7 @@ import { TtsRouter } from '../../src/tts/provider';
 import { WebSpeechProvider } from '../../src/tts/web-speech-provider';
 
 let currentSettings: WebReaderSettings = DEFAULT_SETTINGS;
+let currentTabId = -1;
 
 const sidecarProvider = new OpenAiSidecarProvider(() => currentSettings.sidecar);
 const webSpeechProvider = new WebSpeechProvider();
@@ -14,8 +15,10 @@ const webSpeechProvider = new WebSpeechProvider();
 const router = new TtsRouter([sidecarProvider, webSpeechProvider]);
 
 const queue = new StreamingAudioQueue(router, (event) => {
+  if (currentTabId < 0) return;
   const msg: RuntimeMessage = {
     type: 'OFFSCREEN_PROGRESS',
+    tabId: currentTabId,
     chunkIndex: event.chunkIndex,
     blockId: event.blockId,
     activeEngine: event.activeEngine,
@@ -29,6 +32,7 @@ const queue = new StreamingAudioQueue(router, (event) => {
 chrome.runtime.onMessage.addListener((message: RuntimeMessage, _sender, sendResponse) => {
   switch (message.type) {
     case 'OFFSCREEN_PLAY': {
+      currentTabId = message.tabId;
       currentSettings = message.settings;
       sidecarProvider.invalidateHealth();
       void queue.play(
