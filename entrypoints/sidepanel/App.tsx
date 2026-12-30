@@ -341,10 +341,44 @@ export function App() {
   };
 
   const triggerClearCache = async (modelId: LocalModelId | 'all') => {
+    const prevBytes =
+      modelId === 'all'
+        ? totalCachedBytes()
+        : modelId === 'mili-tts'
+          ? miliStatus().cachedBytes
+          : kokoroStatus().cachedBytes;
     const res = (await chrome.runtime
       .sendMessage({ type: 'CLEAR_MODEL_CACHE', modelId } satisfies RuntimeMessage)
       .catch(() => undefined)) as { ok?: boolean; statuses?: LocalModelStatusMap } | undefined;
     if (res?.statuses) setModelStatuses(res.statuses);
+
+    // If the user deleted the currently pinned offline engine, switch back to auto cleanly.
+    if (
+      (modelId === 'all' &&
+        (settings().routingMode === 'mili-tts' || settings().routingMode === 'kokoro')) ||
+      settings().routingMode === modelId
+    ) {
+      void patchSettings({ routingMode: 'auto' });
+    }
+
+    const label =
+      modelId === 'all'
+        ? '全部端侧离线模型'
+        : modelId === 'mili-tts'
+          ? 'mili-tts 离线模型'
+          : 'Kokoro 离线模型';
+    const text = `已删除 ${label}${prevBytes > 0 ? `（释放 ${formatBytes(prevBytes)}）` : ''}`;
+    setSnapshot((prev) => ({
+      ...prev,
+      notice: { kind: 'success', text, expiresAt: Date.now() + 3000 },
+      noticeMessage: text,
+    }));
+  };
+
+  const openChromeOnDeviceInternals = () => {
+    if (typeof chrome !== 'undefined' && chrome.tabs?.create) {
+      void chrome.tabs.create({ url: 'chrome://on-device-internals' });
+    }
   };
 
   const resetToRecommended = () => {
@@ -714,19 +748,43 @@ export function App() {
                 <Show
                   when={miliStatus().status === 'ready'}
                   fallback={
-                    <button
-                      type="button"
-                      disabled={miliStatus().status === 'downloading'}
-                      onClick={() => void triggerModelDownload('mili-tts')}
-                      class="shrink-0 rounded-md bg-zinc-800 px-2.5 py-1 text-[11px] font-medium text-zinc-100 hover:bg-zinc-700 disabled:opacity-50"
-                    >
-                      {miliStatus().status === 'downloading'
-                        ? `${Math.round(miliStatus().progress * 100)}%`
-                        : '下载'}
-                    </button>
+                    <div class="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={miliStatus().status === 'downloading'}
+                        onClick={() => void triggerModelDownload('mili-tts')}
+                        class="rounded-md bg-zinc-800 px-2.5 py-1 text-[11px] font-medium text-zinc-100 hover:bg-zinc-700 disabled:opacity-50"
+                      >
+                        {miliStatus().status === 'downloading'
+                          ? `${Math.round(miliStatus().progress * 100)}%`
+                          : '下载'}
+                      </button>
+                      <Show when={miliStatus().cachedBytes > 0}>
+                        <button
+                          type="button"
+                          title="删除已缓存的模型文件"
+                          onClick={() => void triggerClearCache('mili-tts')}
+                          class="rounded-md border border-zinc-800 px-2 py-1 text-[11px] text-zinc-400 hover:border-red-500/40 hover:text-red-300"
+                        >
+                          删除
+                        </button>
+                      </Show>
+                    </div>
                   }
                 >
-                  <span class="shrink-0 text-[11px] text-emerald-400">已就绪</span>
+                  <div class="flex shrink-0 items-center gap-2">
+                    <span class="text-[11px] text-emerald-400">
+                      已就绪 · {formatBytes(miliStatus().cachedBytes)}
+                    </span>
+                    <button
+                      type="button"
+                      title="删除本地缓存的 mili-tts 模型"
+                      onClick={() => void triggerClearCache('mili-tts')}
+                      class="rounded-md border border-zinc-800 px-2 py-0.5 text-[11px] text-zinc-400 transition hover:border-red-500/40 hover:bg-red-950/40 hover:text-red-300"
+                    >
+                      删除
+                    </button>
+                  </div>
                 </Show>
               </div>
               <Show when={miliStatus().status === 'downloading'}>
@@ -764,19 +822,43 @@ export function App() {
                 <Show
                   when={kokoroStatus().status === 'ready'}
                   fallback={
-                    <button
-                      type="button"
-                      disabled={kokoroStatus().status === 'downloading'}
-                      onClick={() => void triggerModelDownload('kokoro')}
-                      class="shrink-0 rounded-md bg-zinc-800 px-2.5 py-1 text-[11px] font-medium text-zinc-100 hover:bg-zinc-700 disabled:opacity-50"
-                    >
-                      {kokoroStatus().status === 'downloading'
-                        ? `${Math.round(kokoroStatus().progress * 100)}%`
-                        : `下载 (${formatBytes(kokoroStatus().estimatedBytes)})`}
-                    </button>
+                    <div class="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={kokoroStatus().status === 'downloading'}
+                        onClick={() => void triggerModelDownload('kokoro')}
+                        class="rounded-md bg-zinc-800 px-2.5 py-1 text-[11px] font-medium text-zinc-100 hover:bg-zinc-700 disabled:opacity-50"
+                      >
+                        {kokoroStatus().status === 'downloading'
+                          ? `${Math.round(kokoroStatus().progress * 100)}%`
+                          : `下载 (${formatBytes(kokoroStatus().estimatedBytes)})`}
+                      </button>
+                      <Show when={kokoroStatus().cachedBytes > 0}>
+                        <button
+                          type="button"
+                          title="删除已缓存的 Kokoro 模型文件"
+                          onClick={() => void triggerClearCache('kokoro')}
+                          class="rounded-md border border-zinc-800 px-2 py-1 text-[11px] text-zinc-400 hover:border-red-500/40 hover:text-red-300"
+                        >
+                          删除
+                        </button>
+                      </Show>
+                    </div>
                   }
                 >
-                  <span class="shrink-0 text-[11px] text-emerald-400">已就绪</span>
+                  <div class="flex shrink-0 items-center gap-2">
+                    <span class="text-[11px] text-emerald-400">
+                      已就绪 · {formatBytes(kokoroStatus().cachedBytes)}
+                    </span>
+                    <button
+                      type="button"
+                      title="删除本地缓存的 Kokoro 模型"
+                      onClick={() => void triggerClearCache('kokoro')}
+                      class="rounded-md border border-zinc-800 px-2 py-0.5 text-[11px] text-zinc-400 transition hover:border-red-500/40 hover:bg-red-950/40 hover:text-red-300"
+                    >
+                      删除
+                    </button>
+                  </div>
                 </Show>
               </div>
               <Show when={kokoroStatus().status === 'downloading'}>
@@ -1243,6 +1325,19 @@ export function App() {
                         {result().message}
                       </p>
                     )}
+                  </Show>
+
+                  <Show when={settings().llm.provider === 'chrome-ai'}>
+                    <div class="flex items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-950/60 px-2.5 py-2 text-[11px] text-zinc-400">
+                      <span>Gemini Nano 由 Chrome 全局管理，可在浏览器内置页卸载</span>
+                      <button
+                        type="button"
+                        onClick={() => openChromeOnDeviceInternals()}
+                        class="shrink-0 rounded border border-zinc-700 px-2 py-0.5 text-zinc-300 hover:border-red-500/40 hover:text-red-300"
+                      >
+                        管理/删除
+                      </button>
+                    </div>
                   </Show>
                 </div>
               </div>
