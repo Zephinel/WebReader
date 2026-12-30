@@ -1,22 +1,22 @@
 # WebReader Product Specification
 
-Kind: Norm (decided product intent, D-2, D-5, D-7, D-8) and Description of implemented Phase 1–3 behavior.
+Kind: Norm (decided product intent, D-2, D-5, D-7, D-8, D-9) and Description of implemented Phase 1–3 behavior.
 
 ## Scope and platform
 
 WebReader is a **Chromium Manifest V3 (MV3)** browser extension targeting Chrome, Edge, and Arc first (D-2).
 
 - **Languages:** Native support for Chinese, English, and mixed Chinese–English web pages (`zh-en-mixed`), including code-switched technical articles and bilingual docs (D-2).
-- **Minimal permissions:** Uses `activeTab` and `scripting` so WebReader only injects `entrypoints/reader.content/index.tsx` and reads a page's DOM after an explicit user action (clicking the toolbar icon or the Side Panel's read/re-extract controls), alongside `sidePanel`, `offscreen`, and `storage`. Host permissions are limited to localhost Sidecar (`http://localhost/*`, `http://127.0.0.1/*`) and Hugging Face model weight downloads (`https://huggingface.co/*`, `https://*.huggingface.co/*`, `https://*.hf.co/*`), with optional host permissions for user-configured remote endpoints.
+- **Minimal permissions:** Mounts only the lightweight Shadow DOM floating entry button on `http(s)` top-level pages (`entrypoints/reader.content/index.tsx`, `runAt: 'document_idle'`) without reading page content until the user clicks the floating button or triggers reading from the Side Panel; alongside `activeTab`, `scripting`, `sidePanel`, `offscreen`, and `storage`. Host permissions are limited to localhost Sidecar (`http://localhost/*`, `http://127.0.0.1/*`) and Hugging Face model weight downloads (`https://huggingface.co/*`, `https://*.huggingface.co/*`, `https://*.hf.co/*`), with optional host permissions requested per HTTPS origin when configuring remote LLM endpoints.
 
 ## User interface and reading flow
 
-WebReader combines a lightweight in-page player with an expandable Side Panel (D-5):
+WebReader combines an animated in-page floating entry button / Mini Player with a toolbar-triggered Side Panel (D-5, D-9):
 
-1. **Toolbar icon click (implemented in `entrypoints/reader.content/index.tsx` and `src/ui/FloatingPlayer.tsx`):** Extracts meaningful page content, highlights the active paragraph directly on the page, and shows a fixed-width **Floating Mini Player** (isolated in Shadow DOM so page styles never break it).
-   - Core controls: play/pause, previous/next paragraph, playback rate, live status dot + engine/backend badge (`Sidecar`, `mili-tts`, `Kokoro`, `系统语音`, with backend or `合成中` phase), expand button (`正文`), close button (`×`), and auto-expiring / live-progress status pill (`src/ui/NoticeBanner.tsx`).
+1. **In-page Floating Entry Button → Animated Floating Mini Player (implemented in `entrypoints/reader.content/index.tsx` and `src/ui/FloatingPlayer.tsx`, D-9):** Every top-level web page shows a compact bottom-right floating entry button (isolated in Shadow DOM so page styles never break it). Clicking the button immediately extracts meaningful page content, starts reading, highlights the active paragraph directly on the page, and smoothly morphs/expands the button into the fixed-width **Floating Mini Player** (clicking `×` stops reading and smoothly collapses back into the entry button).
+   - Core controls: play/pause, previous/next paragraph, playback rate, live status dot + engine/backend badge (`Sidecar`, `mili-tts`, `Kokoro`, `系统语音`, with backend or `合成中` phase), expand button (`正文`), collapse/close button (`×`), and auto-expiring / live-progress status pill (`src/ui/NoticeBanner.tsx`).
    - Direct navigation: clicking any extracted paragraph on the page jumps playback to that paragraph.
-2. **Expandable Chrome Side Panel (implemented in `entrypoints/sidepanel/App.tsx`):** Clicking `正文` (or opening the Side Panel) displays a live status header (`mode → engine (backend) · phase`), an overlay toast banner (`src/ui/NoticeBanner.tsx`), and two tabs — **正文** (cleaned, ad-free article synced to active paragraph playback with per-paragraph skip toggles, one-click `AI 精筛` + `还原` buttons, and inline `AI 过滤` / `AI 口语摘要` badges per block, D-8) and **设置** (D-7):
+2. **Chrome Toolbar Icon → Side Panel (implemented in `entrypoints/background.ts` and `entrypoints/sidepanel/App.tsx`, D-9):** Clicking the browser toolbar extension icon directly opens/toggles the Chrome Side Panel (`openPanelOnActionClick: true`, also reachable via the Floating Mini Player's `正文` button). It displays a live status header (`mode → engine (backend) · phase`), an overlay toast banner (`src/ui/NoticeBanner.tsx`), and two tabs — **正文** (cleaned, ad-free article synced to active paragraph playback with per-paragraph skip toggles, one-click `AI 精筛` + `还原` buttons, and inline `AI 过滤` / `AI 口语摘要` badges per block, D-8) and **设置** (D-7):
    - **Minimal primary settings screen:**
      - **Voice mode cards:** default **智能自动** (follows the three-tier routing stack in [Architecture](architecture.md#tts-provider-architecture), with a one-click 7 MB Mandarin download prompt when uncached), plus explicit **浏览器离线 · 中文极速**, **浏览器离线 · 中英双语**, and **本机 Mac 加速** cards with inline download progress, cached size, one-click model deletion (`删除`), and live status badges;
      - **Context-sensitive voice / preset selector:** displays only the voice dropdown or Sidecar model preset (`Kokoro-82M` default / `Qwen3-TTS` secondary + verified voice list, D-7) relevant to the active mode;

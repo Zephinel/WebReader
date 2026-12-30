@@ -1389,15 +1389,20 @@ export function App() {
                   </Show>
 
                   <Show when={settings().llm.provider === 'chrome-ai'}>
-                    <div class="flex items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-950/60 px-2.5 py-2 text-[11px] text-zinc-400">
-                      <span>Gemini Nano 由 Chrome 全局管理，可在浏览器内置页卸载</span>
-                      <button
-                        type="button"
-                        onClick={() => openChromeOnDeviceInternals()}
-                        class="shrink-0 rounded border border-zinc-700 px-2 py-0.5 text-zinc-300 hover:border-red-500/40 hover:text-red-300"
-                      >
-                        管理/删除
-                      </button>
+                    <div class="space-y-1.5 rounded-lg border border-zinc-800/80 bg-zinc-950/60 px-2.5 py-2 text-[11px] text-zinc-400">
+                      <p class="leading-snug text-zinc-400">
+                        注：Chrome 内置 Gemini Nano 目前官方支持英/日/欧语，中文复杂网页精筛建议改用 OpenCode Go / DeepSeek / 本机 Ollama。
+                      </p>
+                      <div class="flex items-center justify-between gap-2">
+                        <span>Gemini Nano 由 Chrome 全局管理</span>
+                        <button
+                          type="button"
+                          onClick={() => openChromeOnDeviceInternals()}
+                          class="shrink-0 rounded border border-zinc-700 px-2 py-0.5 text-zinc-300 hover:border-red-500/40 hover:text-red-300"
+                        >
+                          管理/删除
+                        </button>
+                      </div>
                     </div>
                   </Show>
                 </div>

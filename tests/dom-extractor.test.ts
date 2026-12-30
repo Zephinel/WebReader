@@ -57,6 +57,14 @@ describe('dom-extractor', () => {
           <p>01:12</p>
         </div>
         <p>07:04</p>
+        <p>9038有用+1</p>
+        <p>机动战士高达的概述图 (1张)</p>
+        <p>分享你的世界查看更多</p>
+        <p>百度网友4e9837c3动漫自媒体人</p>
+        <p>数遥安03漫评人，专栏作家</p>
+        <div class="tashuo-sidebar">
+          <p>姜还是老的辣！重温30载的经典，《机动战士高达逆袭的夏亚》有感</p>
+        </div>
         <p>衍生与跨媒体内容</p>
         <p>《机动战士高达基连的野望》高达战略游戏天花板!?</p>
         <p>《机动战士高达基连的野望》高达战略游戏天花板!?</p>
@@ -73,6 +81,12 @@ describe('dom-extractor', () => {
     expect(texts).not.toContain('秒懂TA');
     expect(texts).not.toContain('01:12');
     expect(texts).not.toContain('07:04');
+    expect(texts).not.toContain('9038有用+1');
+    expect(texts).not.toContain('机动战士高达的概述图 (1张)');
+    expect(texts).not.toContain('分享你的世界查看更多');
+    expect(texts).not.toContain('百度网友4e9837c3动漫自媒体人');
+    expect(texts).not.toContain('数遥安03漫评人，专栏作家');
+    expect(texts.some((t) => t.includes('姜还是老的辣'))).toBe(false);
     expect(texts).not.toContain('衍生与跨媒体内容');
     expect(
       texts.filter((t) => t.includes('基连的野望')).length,

@@ -412,11 +412,8 @@ export default defineBackground(() => {
     return tab?.id ?? null;
   }
 
-  // Toolbar icon click triggers extraction and starts reading on the active tab (D-2, D-5).
-  chrome.action.onClicked.addListener((tab) => {
-    if (typeof tab.id !== 'number') return;
-    void extractAndStart(tab.id);
-  });
+  // Toolbar icon click directly opens/toggles the Chrome Side Panel (D-9).
+  void chrome.sidePanel?.setPanelBehavior?.({ openPanelOnActionClick: true }).catch(() => {});
 
   chrome.tabs.onRemoved.addListener((tabId) => {
     sessions.delete(tabId);

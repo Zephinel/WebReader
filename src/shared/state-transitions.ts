@@ -258,7 +258,7 @@ export function formatEngineStatusLine(snapshot: PlaybackSnapshot): string {
   const phase = STATUS_PHASE_LABELS[snapshot.status];
 
   if (!snapshot.activeEngine || snapshot.status === 'idle') {
-    return `${modeLabel} · 点击工具栏图标朗读当前页`;
+    return `${modeLabel} · 点击页面悬浮按钮或「开始朗读」`;
   }
 
   const engineLabel = ENGINE_SHORT_LABELS[snapshot.activeEngine];

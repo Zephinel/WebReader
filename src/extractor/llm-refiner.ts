@@ -657,6 +657,7 @@ export async function refineDocumentBlocks(
     );
 
     try {
+      let parseFailures = 0;
       for (let i = 0; i < batches.length; i += 1) {
         if (options.signal?.aborted) {
           throw new DOMException('Aborted', 'AbortError');
@@ -682,10 +683,15 @@ export async function refineDocumentBlocks(
             refinements[item.blockId] = item;
           }
         } catch {
-          // If one batch returns non-JSON from a small local model, continue refining remaining batches.
+          parseFailures += 1;
         } finally {
           if (i > 0) session.destroy?.();
         }
+      }
+      if (parseFailures === batches.length) {
+        throw new Error(
+          'Chrome 内置 Gemini Nano 未能输出有效过滤结果（其对中文复杂页面支持有限，建议在设置中改用 OpenCode Go / DeepSeek / 本机 Ollama）',
+        );
       }
     } finally {
       warmup.destroy?.();

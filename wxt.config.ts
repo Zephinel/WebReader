@@ -49,7 +49,7 @@ export default defineConfig({
     ],
     optional_host_permissions: ['https://*/*'],
     action: {
-      default_title: 'Read page with WebReader',
+      default_title: 'Open WebReader Side Panel',
     },
     web_accessible_resources: [
       {

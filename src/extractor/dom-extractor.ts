@@ -9,10 +9,13 @@ const NOISE_TAGS = new Set(['NAV', 'HEADER', 'FOOTER', 'ASIDE', 'SCRIPT', 'STYLE
 // Pure video durations (01:12, 01:07:04), bare numbers/counters, or common page widget labels
 const DURATION_ONLY_RE = /^\d{1,2}:\d{2}(?::\d{2})?$/;
 const COUNTER_ONLY_RE = /^[\d,.\s+%kKwW万亿条人个次赞]+$/;
+const UPVOTE_RE = /^\d+\s*(有用|赞|顶|踩|收藏|评论)(\s*\+\s*\d+)?$/i;
+const GALLERY_CAPTION_RE = /(概述图|图册|词条图册)\s*[（(]\s*\d+\s*张\s*[)）]$/;
+const AUTHOR_BADGE_RE = /(自媒体人|专栏作家|漫评人|影评人|认证作者|百度网友[a-z0-9]+)/i;
 const UI_BOILERPLATE_RE =
-  /^(中文|英文|English|简体中文|繁體中文|收起|展开|查看更多|查看全部|展开\d+个.*|订阅更新|播报|编辑|讨论|上传视频|分享|点赞|收藏|转发|评论|登录|注册|关注|举报|返回顶部|秒懂TA|秒懂百科|相关星图|词条统计|作品与内容|创作与版权|衍生与跨媒体内容|角色与机体)$/i;
+  /^(中文|英文|English|简体中文|繁體中文|收起|展开|查看更多|查看全部|展开\d+个.*|订阅更新|播报|编辑|讨论|上传视频|分享|分享你的世界.*|点赞|收藏|转发|评论|登录|注册|关注|举报|返回顶部|秒懂TA|秒懂百科|相关星图|词条统计|作品与内容|创作与版权|衍生与跨媒体内容|角色与机体)$/i;
 const WIDGET_CLASS_RE =
-  /(carousel|swiper|slider|video-?card|miaodong|second-?know|lemma-?nav|catalog|breadcrumb|toolbar|share-?bar|recommend|related|ad-?banner|promo)/i;
+  /(carousel|swiper|slider|video-?card|miaodong|second-?know|lemma-?nav|catalog|breadcrumb|toolbar|share-?bar|recommend|related|ad-?banner|promo|side-?content|side-?bar|sidebar|right-?col|tashuo|summary-?pic|album-?wrap|lemma-?summary-?pic)/i;
 
 function normalizeText(raw: string): string {
   return raw.replace(/\s+/g, ' ').trim();
@@ -33,7 +36,17 @@ function extractBlockText(el: Element): string {
   return normalizeText(el.textContent ?? '');
 }
 
+function isInRightSidebarRail(el: Element): boolean {
+  if (typeof window === 'undefined' || window.innerWidth < 900) return false;
+  if (typeof el.getBoundingClientRect !== 'function') return false;
+  const rect = el.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return false;
+  // Narrow right-hand rail cards (e.g. Baidu Baike TA说 / 概述图 / 词条统计) even with obfuscated CSS classes.
+  return rect.left > window.innerWidth * 0.58 && rect.width < window.innerWidth * 0.36;
+}
+
 function isInsideNoise(el: Element): boolean {
+  if (isInRightSidebarRail(el)) return true;
   let curr: Element | null = el;
   while (curr) {
     if (NOISE_TAGS.has(curr.tagName)) return true;
@@ -56,15 +69,18 @@ function isInsideNoise(el: Element): boolean {
 
 /**
  * Heuristic filter that strips obvious non-article micro-noise (video durations like `07:04`,
- * bare numeric counters, encyclopedia/UI buttons, and ultra-short non-heading labels)
- * before TTS or optional Layer 2 LLM refinement (D-3).
+ * bare numeric counters, upvote widgets like `9038有用+1`, album captions, author promo badges,
+ * encyclopedia/UI buttons, and ultra-short non-heading labels) before TTS or optional Layer 2 LLM (D-3).
  */
 export function isNoisyBlockText(text: string, tag: string): boolean {
   const trimmed = text.trim();
   if (!trimmed) return true;
   if (DURATION_ONLY_RE.test(trimmed)) return true;
   if (COUNTER_ONLY_RE.test(trimmed)) return true;
+  if (UPVOTE_RE.test(trimmed)) return true;
+  if (GALLERY_CAPTION_RE.test(trimmed)) return true;
   if (UI_BOILERPLATE_RE.test(trimmed)) return true;
+  if (trimmed.length <= 28 && AUTHOR_BADGE_RE.test(trimmed)) return true;
 
   // Non-heading micro-labels without sentence punctuation (e.g. "中文", "播报", "目录")
   const isHeading = /^h[1-4]$/i.test(tag);

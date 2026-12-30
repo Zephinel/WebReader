@@ -1,12 +1,12 @@
 import { createSignal } from 'solid-js';
 import { render } from '@solidjs/web';
-import { BLOCK_ATTR, extractReadableDocument } from '../../src/extractor/dom-extractor';
 import { createEmptySnapshot } from '../../src/shared/state-transitions';
 import { DEFAULT_SETTINGS } from '../../src/shared/storage';
 import type { PlaybackSnapshot, RuntimeMessage } from '../../src/shared/types';
 import { FloatingPlayer } from '../../src/ui/FloatingPlayer';
 import './style.css';
 
+const BLOCK_ATTR = 'data-webreader-block';
 const HOST_STYLE_ID = 'webreader-highlight-styles';
 const RATES = [0.85, 1.0, 1.25, 1.5, 1.75];
 
@@ -34,15 +34,17 @@ function ensureHighlightStyles(): void {
 }
 
 export default defineContentScript({
-  registration: 'runtime',
+  matches: ['https://*/*', 'http://*/*'],
+  runAt: 'document_idle',
   cssInjectionMode: 'ui',
 
   async main(ctx) {
-    ensureHighlightStyles();
+    // Only mount the floating entry button in top-level pages, never inside iframes.
+    if (window.self !== window.top) return;
 
     const [snapshot, setSnapshot] = createSignal<PlaybackSnapshot>(EMPTY_SNAPSHOT);
     const [rate, setRate] = createSignal<number>(DEFAULT_SETTINGS.playbackRate);
-    const [visible, setVisible] = createSignal<boolean>(false);
+    const [expanded, setExpanded] = createSignal<boolean>(false);
 
     let lastHighlightedEl: Element | null = null;
     let lastHighlightedBlockId: string | null = null;
@@ -65,6 +67,7 @@ export default defineContentScript({
     };
 
     const markExtractedBlocks = (blockIds: string[]) => {
+      ensureHighlightStyles();
       clearHighlights();
       for (const id of blockIds) {
         const el = document.querySelector(`[${BLOCK_ATTR}="${CSS.escape(id)}"]`);
@@ -93,7 +96,7 @@ export default defineContentScript({
     };
 
     const onDocumentClick = (event: MouseEvent) => {
-      if (!visible()) return;
+      if (!expanded()) return;
       const target = event.target as Element | null;
       const blockEl = target?.closest?.(`[${BLOCK_ATTR}].webreader-readable`);
       if (!blockEl) return;
@@ -117,53 +120,63 @@ export default defineContentScript({
 
         return render(
           () => (
-            <div style={{ display: visible() ? 'block' : 'none' }}>
-              <FloatingPlayer
-                snapshot={snapshot()}
-                rate={rate()}
-                onPlayPause={() => {
-                  const status = snapshot().status;
-                  if (status === 'playing' || status === 'loading') {
-                    chrome.runtime.sendMessage({ type: 'PAUSE_READING' } satisfies RuntimeMessage).catch(() => {});
-                  } else if (status === 'paused') {
-                    chrome.runtime.sendMessage({ type: 'RESUME_READING' } satisfies RuntimeMessage).catch(() => {});
-                  } else {
-                    chrome.runtime.sendMessage({ type: 'START_READING' } satisfies RuntimeMessage).catch(() => {});
-                  }
-                }}
-                onStep={(delta) => {
-                  chrome.runtime.sendMessage({ type: 'STEP_PARAGRAPH', delta } satisfies RuntimeMessage).catch(() => {});
-                }}
-                onCycleRate={() => {
-                  const idx = RATES.indexOf(rate());
-                  const nextRate = RATES[(idx + 1) % RATES.length] ?? 1.0;
-                  setRate(nextRate);
-                  chrome.runtime
-                    .sendMessage({ type: 'SET_PLAYBACK_RATE', rate: nextRate } satisfies RuntimeMessage)
-                    .catch(() => {});
-                }}
-                onOpenSidePanel={() => {
-                  chrome.runtime
-                    .sendMessage({ type: 'OPEN_SIDEPANEL' } satisfies RuntimeMessage)
-                    .then((res: { ok?: boolean; error?: string } | undefined) => {
-                      if (res && !res.ok && res.error) {
-                        setSnapshot((prev) => ({ ...prev, errorMessage: res.error ?? null }));
-                      }
-                    })
-                    .catch((err) => {
-                      setSnapshot((prev) => ({
-                        ...prev,
-                        errorMessage: err instanceof Error ? err.message : String(err),
-                      }));
-                    });
-                }}
-                onClose={() => {
-                  setVisible(false);
-                  clearHighlights();
-                  chrome.runtime.sendMessage({ type: 'STOP_READING' } satisfies RuntimeMessage).catch(() => {});
-                }}
-              />
-            </div>
+            <FloatingPlayer
+              expanded={expanded()}
+              snapshot={snapshot()}
+              rate={rate()}
+              onExpandAndRead={() => {
+                setExpanded(true);
+                setSnapshot((prev) => ({
+                  ...prev,
+                  status: 'extracting',
+                  errorMessage: null,
+                }));
+                chrome.runtime
+                  .sendMessage({ type: 'START_READING' } satisfies RuntimeMessage)
+                  .catch(() => {});
+              }}
+              onPlayPause={() => {
+                const status = snapshot().status;
+                if (status === 'playing' || status === 'loading') {
+                  chrome.runtime.sendMessage({ type: 'PAUSE_READING' } satisfies RuntimeMessage).catch(() => {});
+                } else if (status === 'paused') {
+                  chrome.runtime.sendMessage({ type: 'RESUME_READING' } satisfies RuntimeMessage).catch(() => {});
+                } else {
+                  chrome.runtime.sendMessage({ type: 'START_READING' } satisfies RuntimeMessage).catch(() => {});
+                }
+              }}
+              onStep={(delta) => {
+                chrome.runtime.sendMessage({ type: 'STEP_PARAGRAPH', delta } satisfies RuntimeMessage).catch(() => {});
+              }}
+              onCycleRate={() => {
+                const idx = RATES.indexOf(rate());
+                const nextRate = RATES[(idx + 1) % RATES.length] ?? 1.0;
+                setRate(nextRate);
+                chrome.runtime
+                  .sendMessage({ type: 'SET_PLAYBACK_RATE', rate: nextRate } satisfies RuntimeMessage)
+                  .catch(() => {});
+              }}
+              onOpenSidePanel={() => {
+                chrome.runtime
+                  .sendMessage({ type: 'OPEN_SIDEPANEL' } satisfies RuntimeMessage)
+                  .then((res: { ok?: boolean; error?: string } | undefined) => {
+                    if (res && !res.ok && res.error) {
+                      setSnapshot((prev) => ({ ...prev, errorMessage: res.error ?? null }));
+                    }
+                  })
+                  .catch((err) => {
+                    setSnapshot((prev) => ({
+                      ...prev,
+                      errorMessage: err instanceof Error ? err.message : String(err),
+                    }));
+                  });
+              }}
+              onClose={() => {
+                setExpanded(false);
+                clearHighlights();
+                chrome.runtime.sendMessage({ type: 'STOP_READING' } satisfies RuntimeMessage).catch(() => {});
+              }}
+            />
           ),
           mountNode,
         );
@@ -185,21 +198,24 @@ export default defineContentScript({
       }
 
       if (message.type === 'EXTRACT_PAGE') {
-        try {
-          const doc = extractReadableDocument(document, window.location.href);
-          markExtractedBlocks(doc.blocks.map((b) => b.id));
-          setVisible(true);
-          sendResponse({ ok: true, document: doc });
-        } catch (err) {
-          sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) });
-        }
-        return false;
+        // Lazy-load Defuddle extractor only when the user actually triggers reading.
+        void import('../../src/extractor/dom-extractor')
+          .then(({ extractReadableDocument }) => {
+            const doc = extractReadableDocument(document, window.location.href);
+            markExtractedBlocks(doc.blocks.map((b) => b.id));
+            setExpanded(true);
+            sendResponse({ ok: true, document: doc });
+          })
+          .catch((err) => {
+            sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) });
+          });
+        return true;
       }
 
       if (message.type === 'STATE_UPDATED') {
         setSnapshot(message.snapshot);
         if (message.snapshot.status !== 'idle') {
-          setVisible(true);
+          setExpanded(true);
         }
         highlightBlock(message.snapshot.currentBlockId);
         return false;
