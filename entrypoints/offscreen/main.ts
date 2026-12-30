@@ -7,36 +7,22 @@ import type {
   WebReaderSettings,
 } from '../../src/shared/types';
 import { StreamingAudioQueue } from '../../src/tts/audio-queue';
-import { KokoroBrowserProvider } from '../../src/tts/kokoro-browser-provider';
-import { MiliTtsProvider } from '../../src/tts/mili-tts-provider';
 import { OpenAiSidecarProvider } from '../../src/tts/openai-sidecar-provider';
 import { TtsRouter, type TtsProvider } from '../../src/tts/provider';
 import { WebSpeechProvider } from '../../src/tts/web-speech-provider';
+import {
+  WorkerLocalTtsClient,
+  WorkerLocalTtsProvider,
+} from '../../src/tts/worker-local-provider';
 
 let currentSettings: WebReaderSettings = DEFAULT_SETTINGS;
 let currentTabId = -1;
 let lastKokoroBackend: string | undefined;
 
-const sidecarProvider = new OpenAiSidecarProvider(() => currentSettings.sidecar);
-const miliProvider = new MiliTtsProvider(() => currentSettings.localModels);
-const kokoroProvider = new KokoroBrowserProvider(() => currentSettings.localModels);
-const webSpeechProvider = new WebSpeechProvider();
-
-async function collectModelStatuses(): Promise<LocalModelStatusMap> {
-  const [mili, kokoro] = await Promise.all([
-    miliProvider.getModelStatus(),
-    kokoroProvider.getModelStatus(),
-  ]);
-  if (kokoro.backend) {
-    lastKokoroBackend = kokoro.backend;
-  }
-  return {
-    'mili-tts': mili,
-    kokoro,
-  };
-}
-
 function broadcastModelStatuses(statuses: LocalModelStatusMap): void {
+  if (statuses.kokoro.backend) {
+    lastKokoroBackend = statuses.kokoro.backend;
+  }
   chrome.runtime
     .sendMessage({
       type: 'MODEL_STATUS_UPDATED',
@@ -45,14 +31,31 @@ function broadcastModelStatuses(statuses: LocalModelStatusMap): void {
     .catch(() => {});
 }
 
+// Run all local WASM (`mili-tts`) and WebGPU/ONNX (`Kokoro`) inference inside a dedicated
+// Module Web Worker so Side Panel UI (which shares Chrome's extension renderer thread) stays 60fps.
+const workerClient = new WorkerLocalTtsClient(
+  {
+    miliJsUrl: chrome.runtime.getURL('/mili/mili_web.js'),
+    miliWasmUrl: chrome.runtime.getURL('/mili/mili_web_bg.wasm'),
+    ortBaseUrl: chrome.runtime.getURL('/ort/'),
+  },
+  currentSettings.localModels,
+  (statuses) => broadcastModelStatuses(statuses),
+);
+
+const sidecarProvider = new OpenAiSidecarProvider(() => currentSettings.sidecar);
+const miliProvider = new WorkerLocalTtsProvider('mili-tts', 'mili-tts 端侧中文', workerClient);
+const kokoroProvider = new WorkerLocalTtsProvider(
+  'kokoro',
+  'Kokoro-82M-v1.1-zh 端侧中英',
+  workerClient,
+);
+const webSpeechProvider = new WebSpeechProvider();
+
 async function runModelDownload(modelId: LocalModelId): Promise<LocalModelStatusMap> {
-  const target = modelId === 'mili-tts' ? miliProvider : kokoroProvider;
-  await target.downloadModel(() => {
-    void collectModelStatuses().then(broadcastModelStatuses);
-  });
-  const finalStatuses = await collectModelStatuses();
-  broadcastModelStatuses(finalStatuses);
-  return finalStatuses;
+  const statuses = await workerClient.download(modelId);
+  broadcastModelStatuses(statuses);
+  return statuses;
 }
 
 function describeBackend(engine: TtsProviderId): string | null {
@@ -107,6 +110,18 @@ chrome.runtime.onMessage.addListener((message: RuntimeMessage, _sender, sendResp
       currentTabId = message.tabId;
       currentSettings = message.settings;
       sidecarProvider.invalidateHealth();
+      void workerClient.updateConfig(message.settings.localModels).catch(() => {});
+
+      // Release Kokoro's GPU session when explicitly switching to Sidecar or mili-tts so
+      // Apple Silicon unified memory / GPU isn't shared between two heavy TTS runtimes.
+      if (
+        message.settings.routingMode === 'sidecar' ||
+        message.settings.routingMode === 'mili-tts' ||
+        message.settings.routingMode === 'web-speech'
+      ) {
+        void workerClient.dispose('kokoro').catch(() => {});
+      }
+
       void queue
         .play(
           message.chunks,
@@ -140,30 +155,36 @@ chrome.runtime.onMessage.addListener((message: RuntimeMessage, _sender, sendResp
     }
     case 'OFFSCREEN_GET_MODEL_STATUSES': {
       currentSettings = message.settings;
-      void collectModelStatuses().then((statuses) => sendResponse({ ok: true, statuses }));
+      void workerClient
+        .updateConfig(message.settings.localModels)
+        .then(() => workerClient.getStatuses())
+        .then((statuses) => {
+          if (statuses.kokoro.backend) lastKokoroBackend = statuses.kokoro.backend;
+          sendResponse({ ok: true, statuses });
+        })
+        .catch(() => sendResponse({ ok: false }));
       return true;
     }
     case 'OFFSCREEN_DOWNLOAD_MODEL': {
       currentSettings = message.settings;
-      void runModelDownload(message.modelId).then((statuses) =>
-        sendResponse({ ok: true, statuses }),
-      );
+      void workerClient
+        .updateConfig(message.settings.localModels)
+        .then(() => runModelDownload(message.modelId))
+        .then((statuses) => sendResponse({ ok: true, statuses }))
+        .catch(() => sendResponse({ ok: false }));
       return true;
     }
     case 'OFFSCREEN_CLEAR_MODEL_CACHE': {
       currentSettings = message.settings;
       void (async () => {
-        if (message.modelId === 'all' || message.modelId === 'mili-tts') {
-          await miliProvider.clearModelCache();
-        }
+        await workerClient.updateConfig(message.settings.localModels);
+        const statuses = await workerClient.clearCache(message.modelId);
         if (message.modelId === 'all' || message.modelId === 'kokoro') {
-          await kokoroProvider.clearModelCache();
           lastKokoroBackend = undefined;
         }
-        const statuses = await collectModelStatuses();
         broadcastModelStatuses(statuses);
         sendResponse({ ok: true, statuses });
-      })();
+      })().catch(() => sendResponse({ ok: false }));
       return true;
     }
     default:

@@ -46,6 +46,14 @@ export default defineBackground(() => {
   let activeTabId: number | null = null;
   let offscreenCreating: Promise<void> | null = null;
   let hydrated = false;
+  let rerouteTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function clearPendingReroute(): void {
+    if (rerouteTimer !== null) {
+      clearTimeout(rerouteTimer);
+      rerouteTimer = null;
+    }
+  }
 
   async function hydrateFromSessionStorage(): Promise<void> {
     if (hydrated || !chrome.storage?.session) return;
@@ -147,6 +155,7 @@ export default defineBackground(() => {
     startIndex: number,
     initialNotice?: ActiveNotice | null,
   ): Promise<void> {
+    clearPendingReroute();
     const session = getSession(tabId);
     const settings = await loadSettings();
     const { chunks, skippedBlockIds } = session.snapshot;
@@ -329,6 +338,7 @@ export default defineBackground(() => {
         }
 
         case 'PAUSE_READING': {
+          clearPendingReroute();
           const tabId = await resolveTargetTabId(sender);
           if (tabId === null) return { ok: false };
           const session = getSession(tabId);
@@ -353,6 +363,7 @@ export default defineBackground(() => {
         }
 
         case 'STOP_READING': {
+          clearPendingReroute();
           const tabId = await resolveTargetTabId(sender);
           if (tabId === null) return { ok: false };
           const session = getSession(tabId);
@@ -458,16 +469,31 @@ export default defineBackground(() => {
             }
 
             // If playback is currently active and the user switched mode/engine/voice,
-            // seamlessly apply the new engine from the current sentence with clear live feedback!
+            // debounce rapid clicks (260ms) so fast toggling doesn't pile up heavy generations,
+            // while showing immediate switching feedback.
             const isLivePlayback =
               session.snapshot.status === 'playing' || session.snapshot.status === 'loading';
             if (isLivePlayback && didEngineConfigChange(prev, settings)) {
               const switchNotice = createSwitchingNotice(settings.routingMode, settings);
-              await startPlaybackFromIndex(
-                tabId,
-                session.snapshot.currentChunkIndex,
-                switchNotice,
-              );
+              session.snapshot = withNotice(session.snapshot, switchNotice);
+              await broadcastState(tabId);
+
+              clearPendingReroute();
+              const targetTabId = tabId;
+              rerouteTimer = setTimeout(() => {
+                rerouteTimer = null;
+                const liveSession = getSession(targetTabId);
+                if (
+                  liveSession.snapshot.status === 'playing' ||
+                  liveSession.snapshot.status === 'loading'
+                ) {
+                  void startPlaybackFromIndex(
+                    targetTabId,
+                    liveSession.snapshot.currentChunkIndex,
+                    liveSession.snapshot.notice,
+                  );
+                }
+              }, 260);
               return { ok: true, settings };
             }
 

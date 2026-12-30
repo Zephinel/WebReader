@@ -103,6 +103,7 @@ export class KokoroBrowserProvider implements TtsProvider {
   readonly mode = 'audio' as const;
 
   private getConfig: () => LocalModelsConfig;
+  private ortBaseUrl?: string;
   private tts: KokoroInstance | null = null;
   private activeBackend: 'webgpu-fp32' | 'wasm-q8' | undefined;
   private loadedDevicePref: KokoroDevicePreference | null = null;
@@ -121,8 +122,12 @@ export class KokoroBrowserProvider implements TtsProvider {
     errorMessage: null,
   };
 
-  constructor(getConfig: () => LocalModelsConfig) {
+  constructor(
+    getConfig: () => LocalModelsConfig,
+    options?: { ortBaseUrl?: string },
+  ) {
     this.getConfig = getConfig;
+    this.ortBaseUrl = options?.ortBaseUrl;
   }
 
   private async resolveTargetVariant(): Promise<{
@@ -227,8 +232,12 @@ export class KokoroBrowserProvider implements TtsProvider {
       transformersEnv.logLevel = LogLevel.ERROR;
       env.allowLocalModels = false;
 
-      if (typeof chrome !== 'undefined' && chrome.runtime?.getURL) {
-        const ortBase = chrome.runtime.getURL('/ort/');
+      const ortBase =
+        this.ortBaseUrl ??
+        (typeof chrome !== 'undefined' && chrome.runtime?.getURL
+          ? chrome.runtime.getURL('/ort/')
+          : undefined);
+      if (ortBase) {
         // Override Transformers.js default CDN wasmPaths with extension-bundled ORT files.
         env.wasmPaths = {
           mjs: `${ortBase}ort-wasm-simd-threaded.asyncify.mjs`,

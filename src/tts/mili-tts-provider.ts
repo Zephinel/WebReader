@@ -96,6 +96,7 @@ export class MiliTtsProvider implements TtsProvider {
   private getConfig: () => LocalModelsConfig;
   private store: ModelBinaryStore;
   private fetchImpl?: typeof fetch;
+  private runtimeUrls?: { jsUrl: string; wasmUrl: string };
   private wasmModule: MiliWasmModule | null = null;
   private mili: MiliInstance | null = null;
   private loadedVoices = new Map<MiliVoiceId, number>();
@@ -114,11 +115,16 @@ export class MiliTtsProvider implements TtsProvider {
 
   constructor(
     getConfig: () => LocalModelsConfig,
-    options?: { store?: ModelBinaryStore; fetchImpl?: typeof fetch },
+    options?: {
+      store?: ModelBinaryStore;
+      fetchImpl?: typeof fetch;
+      runtimeUrls?: { jsUrl: string; wasmUrl: string };
+    },
   ) {
     this.getConfig = getConfig;
     this.store = options?.store ?? createDefaultModelStore();
     this.fetchImpl = options?.fetchImpl;
+    this.runtimeUrls = options?.runtimeUrls;
   }
 
   private resolveVoice(override?: string): MiliVoiceId {
@@ -250,13 +256,15 @@ export class MiliTtsProvider implements TtsProvider {
       if (!this.initPromise) {
         this.initPromise = (async () => {
           const jsUrl =
-            typeof chrome !== 'undefined' && chrome.runtime?.getURL
+            this.runtimeUrls?.jsUrl ??
+            (typeof chrome !== 'undefined' && chrome.runtime?.getURL
               ? chrome.runtime.getURL('/mili/mili_web.js')
-              : '/mili/mili_web.js';
+              : '/mili/mili_web.js');
           const wasmUrl =
-            typeof chrome !== 'undefined' && chrome.runtime?.getURL
+            this.runtimeUrls?.wasmUrl ??
+            (typeof chrome !== 'undefined' && chrome.runtime?.getURL
               ? chrome.runtime.getURL('/mili/mili_web_bg.wasm')
-              : '/mili/mili_web_bg.wasm';
+              : '/mili/mili_web_bg.wasm');
 
           const mod = (await import(/* @vite-ignore */ jsUrl)) as MiliWasmModule;
           await mod.default({ module_or_path: wasmUrl });
