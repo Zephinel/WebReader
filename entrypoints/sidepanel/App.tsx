@@ -51,7 +51,7 @@ const INITIAL_MODEL_STATUSES: LocalModelStatusMap = {
     status: 'not-downloaded',
     progress: 0,
     cachedBytes: 0,
-    estimatedBytes: 165_000_000,
+    estimatedBytes: 339_369_442,
     backend: undefined,
     errorMessage: null,
   },
@@ -455,7 +455,7 @@ export function App() {
                       ? '已缓存'
                       : kokoroStatus().status === 'downloading'
                         ? '下载中…'
-                        : '下载 (~165 MB)'}
+                        : `下载 (~${formatBytes(kokoroStatus().estimatedBytes)})`}
                   </button>
                   <Show when={kokoroStatus().cachedBytes > 0}>
                     <button
@@ -507,19 +507,20 @@ export function App() {
                   <span class="text-[11px] text-zinc-400">推理后端</span>
                   <select
                     value={settings().localModels.kokoroDevice}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      const kokoroDevice = e.currentTarget.value as KokoroDevicePreference;
                       void patchSettings({
                         localModels: {
                           ...settings().localModels,
-                          kokoroDevice: e.currentTarget.value as KokoroDevicePreference,
+                          kokoroDevice,
                         },
-                      })
-                    }
+                      }).then(() => refreshModelStatuses());
+                    }}
                     class="w-full rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-100"
                   >
-                    <option value="auto">自动（WebGPU 优先）</option>
-                    <option value="webgpu">WebGPU (FP16)</option>
-                    <option value="wasm">WASM CPU (Q8)</option>
+                    <option value="auto">自动（WebGPU FP32 优先）</option>
+                    <option value="webgpu">WebGPU (FP32, ~324 MB)</option>
+                    <option value="wasm">WASM CPU (Q8, ~121 MB)</option>
                   </select>
                 </label>
               </div>

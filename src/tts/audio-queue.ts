@@ -182,10 +182,10 @@ export class StreamingAudioQueue {
         return item;
       })();
 
-      task.catch(() => {});
-      task.finally(() => {
+      const cleanup = () => {
         inFlight.delete(pos);
-      });
+      };
+      task.then(cleanup, cleanup);
       inFlight.set(pos, task);
       return task;
     };

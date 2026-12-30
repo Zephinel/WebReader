@@ -137,4 +137,54 @@ describe('StreamingAudioQueue', () => {
       expect(receivedPayloads[0].samples.length).toBe(4);
     }
   });
+
+  it('does not leak an unhandled AbortError rejection when stop() aborts in-flight synthesis', async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on('unhandledRejection', onUnhandled);
+
+    try {
+      const slowProvider: TtsProvider = {
+        id: 'sidecar',
+        label: 'Sidecar',
+        mode: 'audio',
+        isReady: async () => true,
+        synthesize: (_chunk, opts) =>
+          new Promise((_resolve, reject) => {
+            opts.signal.addEventListener(
+              'abort',
+              () => reject(new DOMException('signal is aborted without reason', 'AbortError')),
+              { once: true },
+            );
+          }),
+      };
+
+      const webSpeechFallback: TtsProvider = {
+        id: 'web-speech',
+        label: 'Web Speech',
+        mode: 'direct',
+        isReady: async () => true,
+      };
+
+      const queue = new StreamingAudioQueue(
+        new TtsRouter([slowProvider, webSpeechFallback]),
+        () => {},
+      );
+
+      const settings: WebReaderSettings = {
+        ...DEFAULT_SETTINGS,
+        routingMode: 'sidecar',
+      };
+
+      const playPromise = queue.play(makeChunks(2), 0, settings, new Set());
+      await new Promise((r) => setTimeout(r, 15));
+      queue.stop();
+      await playPromise;
+      await new Promise((r) => setTimeout(r, 15));
+
+      expect(unhandled).toHaveLength(0);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
 });

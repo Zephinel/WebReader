@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS, MLX_QWEN3_SIDECAR_PRESET } from '../src/shared/storage';
 import type { SpeechChunk, WebReaderSettings } from '../src/shared/types';
+import { validateAndSanitizePcm } from '../src/tts/kokoro-browser-provider';
 import { OpenAiSidecarProvider, testSidecarConnection } from '../src/tts/openai-sidecar-provider';
 import { TtsRouter, type TtsProvider } from '../src/tts/provider';
 
@@ -175,5 +176,20 @@ describe('TtsRouter and OpenAiSidecarProvider', () => {
     if (payload.kind === 'encoded') {
       expect(payload.buffer.byteLength).toBe(2);
     }
+  });
+
+  it('rejects NaN-corrupted and silent Kokoro PCM waveforms while sanitizing valid audio', () => {
+    const nanPcm = new Float32Array([Number.NaN, Number.NaN, Number.NaN, Number.NaN]);
+    expect(validateAndSanitizePcm(nanPcm).valid).toBe(false);
+    expect(validateAndSanitizePcm(nanPcm).reason).toBe('nan-corrupted');
+
+    const silentPcm = new Float32Array([0, 0, 0, 0]);
+    expect(validateAndSanitizePcm(silentPcm).valid).toBe(false);
+    expect(validateAndSanitizePcm(silentPcm).reason).toBe('silent');
+
+    const validPcm = new Float32Array([0.25, -0.5, 1.5, -1.5]);
+    const checked = validateAndSanitizePcm(validPcm);
+    expect(checked.valid).toBe(true);
+    expect(Array.from(checked.samples)).toEqual([0.25, -0.5, 1, -1]);
   });
 });

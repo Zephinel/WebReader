@@ -82,12 +82,14 @@ chrome.runtime.onMessage.addListener((message: RuntimeMessage, _sender, sendResp
       currentTabId = message.tabId;
       currentSettings = message.settings;
       sidecarProvider.invalidateHealth();
-      void queue.play(
-        message.chunks,
-        message.startIndex,
-        message.settings,
-        new Set(message.skippedBlockIds),
-      );
+      void queue
+        .play(
+          message.chunks,
+          message.startIndex,
+          message.settings,
+          new Set(message.skippedBlockIds),
+        )
+        .catch(() => {});
       sendResponse({ ok: true });
       return false;
     }

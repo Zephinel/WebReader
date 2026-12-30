@@ -19,7 +19,7 @@ WebReader combines a lightweight in-page player with an expandable Side Panel (D
 2. **Expandable Chrome Side Panel (implemented in `entrypoints/sidepanel/App.tsx`):** Clicking the expand button (or opening the Side Panel) displays:
    - The cleaned, ad-free article text synchronized with active paragraph playback and per-paragraph skip toggles;
    - TTS engine router (`auto`, `mili-tts`, `kokoro`, `sidecar`, `web-speech`);
-   - **On-device offline model manager:** download status, live progress bars, voice pickers, WebGPU/WASM backend selector, cached size readouts, and one-click cache clearing for `mili-tts` (~7 MB Mandarin) and `Kokoro-82M-v1.1-zh` (~130–165 MB bilingual);
+   - **On-device offline model manager:** download status, live progress bars, voice pickers, WebGPU/WASM backend selector, cached size readouts, and one-click cache clearing for `mili-tts` (~7 MB Mandarin) and `Kokoro-82M-v1.1-zh` (~121 MB WASM Q8 / ~324 MB WebGPU FP32 bilingual);
    - Local Sidecar configuration with one-click Apple Silicon `mlx-audio` presets (`Kokoro-82M-bf16` fast M1 preset and `Qwen3-TTS-0.6B` high-expressiveness preset) and connectivity test;
    - Reading preferences (playback rate and code-block policy). Planned for Phase 3: optional LLM content refinement controls.
 
