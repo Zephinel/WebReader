@@ -45,6 +45,7 @@ export default defineContentScript({
     const [visible, setVisible] = createSignal<boolean>(false);
 
     let lastHighlightedEl: Element | null = null;
+    let lastHighlightedBlockId: string | null = null;
     let userScrolledAt = 0;
 
     const onUserScroll = () => {
@@ -57,6 +58,7 @@ export default defineContentScript({
         lastHighlightedEl.classList.remove('webreader-active');
         lastHighlightedEl = null;
       }
+      lastHighlightedBlockId = null;
       document.querySelectorAll('.webreader-readable').forEach((el) => {
         el.classList.remove('webreader-readable');
       });
@@ -71,10 +73,13 @@ export default defineContentScript({
     };
 
     const highlightBlock = (blockId: string | null) => {
+      // Never flash/re-scroll when STATE_UPDATED keeps the same active block.
+      if (blockId === lastHighlightedBlockId) return;
       if (lastHighlightedEl) {
         lastHighlightedEl.classList.remove('webreader-active');
         lastHighlightedEl = null;
       }
+      lastHighlightedBlockId = blockId;
       if (!blockId) return;
       const target = document.querySelector(`[${BLOCK_ATTR}="${CSS.escape(blockId)}"]`);
       if (!target) return;

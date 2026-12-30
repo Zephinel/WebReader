@@ -13,6 +13,7 @@ import {
 import {
   createRecommendedSettings,
   DEFAULT_SETTINGS,
+  mergeSettings,
   MLX_KOKORO_SIDECAR_PRESET,
   MLX_QWEN3_SIDECAR_PRESET,
 } from '../../src/shared/storage';
@@ -159,6 +160,8 @@ export function App() {
   };
 
   const patchSettings = async (patch: Partial<WebReaderSettings>) => {
+    // Apply optimistically so controls update in-place with zero async flicker.
+    setSettings((prev) => mergeSettings(prev, patch));
     const res = (await chrome.runtime.sendMessage({
       type: 'UPDATE_SETTINGS',
       patch,
@@ -230,7 +233,7 @@ export function App() {
   const activeEngineLabel = () => formatEngineStatusLine(snapshot());
 
   return (
-    <div class="flex h-screen flex-col bg-zinc-950 text-zinc-100">
+    <div class="relative flex h-screen flex-col bg-zinc-950 text-zinc-100">
       <header class="flex items-center justify-between border-b border-zinc-800 px-4 py-3">
         <div class="min-w-0 flex-1 pr-2">
           <h1 class="text-sm font-semibold tracking-tight text-white">WebReader</h1>
@@ -285,11 +288,16 @@ export function App() {
         </div>
       </header>
 
-      <NoticeBanner
-        notice={snapshot().notice}
-        errorMessage={snapshot().errorMessage}
-        variant="bar"
-      />
+      {/* Overlay toast so notices never shift Side Panel content up/down */}
+      <div class="pointer-events-none fixed inset-x-3 bottom-3 z-50">
+        <div class="pointer-events-auto">
+          <NoticeBanner
+            notice={snapshot().notice}
+            errorMessage={snapshot().errorMessage}
+            variant="pill"
+          />
+        </div>
+      </div>
 
       <Show when={tab() === 'reader'}>
         <div class="flex items-center gap-2 border-b border-zinc-800/80 px-4 py-2.5">
@@ -618,7 +626,13 @@ export function App() {
                     },
                   ]}
                 >
-                  {testingSidecar() ? '检测中…' : sidecarOnline() ? '已连接' : '未启动'}
+                  {sidecarTest()
+                    ? sidecarOnline()
+                      ? '已连接'
+                      : '未启动'
+                    : testingSidecar()
+                      ? '检测中…'
+                      : '未启动'}
                 </span>
               </button>
             </div>

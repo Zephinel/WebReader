@@ -438,13 +438,19 @@ export default defineBackground(() => {
           const tabId = await resolveTargetTabId(sender);
           if (tabId !== null) {
             const session = getSession(tabId);
-            session.snapshot = {
-              ...session.snapshot,
-              routingMode: settings.routingMode,
-            };
+            const routingChanged = prev.routingMode !== settings.routingMode;
+            const chunksChanged =
+              prev.codeBlockPolicy !== settings.codeBlockPolicy && Boolean(session.snapshot.document);
+
+            if (routingChanged) {
+              session.snapshot = {
+                ...session.snapshot,
+                routingMode: settings.routingMode,
+              };
+            }
 
             // Re-chunk if code-block policy changed on an active document.
-            if (prev.codeBlockPolicy !== settings.codeBlockPolicy && session.snapshot.document) {
+            if (chunksChanged && session.snapshot.document) {
               session.snapshot = {
                 ...session.snapshot,
                 chunks: buildSpeechChunks(session.snapshot.document.blocks, settings.codeBlockPolicy),
@@ -465,7 +471,9 @@ export default defineBackground(() => {
               return { ok: true, settings };
             }
 
-            await broadcastState(tabId);
+            if (routingChanged || chunksChanged) {
+              await broadcastState(tabId);
+            }
           }
           return { ok: true, settings };
         }

@@ -34,14 +34,14 @@ export function FloatingPlayer(props: FloatingPlayerProps) {
   };
 
   return (
-    <div class="fixed right-5 bottom-5 z-[2147483647] flex max-w-lg flex-col gap-1.5 font-sans text-zinc-100 select-none">
+    <div class="fixed right-5 bottom-5 z-[2147483647] flex w-[440px] max-w-[calc(100vw-2.5rem)] flex-col gap-1.5 font-sans text-zinc-100 select-none">
       <NoticeBanner
         notice={props.snapshot.notice}
         errorMessage={props.snapshot.errorMessage}
         variant="pill"
       />
 
-      <div class="flex items-center gap-2 rounded-2xl border border-zinc-700/80 bg-zinc-950/92 px-3.5 py-2.5 shadow-2xl backdrop-blur-md">
+      <div class="flex w-full items-center gap-2 rounded-2xl border border-zinc-700/80 bg-zinc-950/92 px-3.5 py-2.5 shadow-2xl backdrop-blur-md">
         <button
           type="button"
           title="上一段"
