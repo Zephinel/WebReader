@@ -1,6 +1,7 @@
 import { createSignal } from 'solid-js';
 import { render } from '@solidjs/web';
 import { BLOCK_ATTR, extractReadableDocument } from '../../src/extractor/dom-extractor';
+import { createEmptySnapshot } from '../../src/shared/state-transitions';
 import { DEFAULT_SETTINGS } from '../../src/shared/storage';
 import type { PlaybackSnapshot, RuntimeMessage } from '../../src/shared/types';
 import { FloatingPlayer } from '../../src/ui/FloatingPlayer';
@@ -9,18 +10,7 @@ import './style.css';
 const HOST_STYLE_ID = 'webreader-highlight-styles';
 const RATES = [0.85, 1.0, 1.25, 1.5, 1.75];
 
-const EMPTY_SNAPSHOT: PlaybackSnapshot = {
-  tabId: null,
-  status: 'idle',
-  document: null,
-  chunks: [],
-  currentChunkIndex: 0,
-  currentBlockId: null,
-  activeEngine: null,
-  skippedBlockIds: [],
-  errorMessage: null,
-  noticeMessage: null,
-};
+const EMPTY_SNAPSHOT: PlaybackSnapshot = createEmptySnapshot(null);
 
 function ensureHighlightStyles(): void {
   if (document.getElementById(HOST_STYLE_ID)) return;

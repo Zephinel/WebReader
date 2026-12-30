@@ -3,6 +3,7 @@ import type {
   LocalModelId,
   LocalModelStatusMap,
   RuntimeMessage,
+  TtsProviderId,
   WebReaderSettings,
 } from '../../src/shared/types';
 import { StreamingAudioQueue } from '../../src/tts/audio-queue';
@@ -14,6 +15,7 @@ import { WebSpeechProvider } from '../../src/tts/web-speech-provider';
 
 let currentSettings: WebReaderSettings = DEFAULT_SETTINGS;
 let currentTabId = -1;
+let lastKokoroBackend: string | undefined;
 
 const sidecarProvider = new OpenAiSidecarProvider(() => currentSettings.sidecar);
 const miliProvider = new MiliTtsProvider(() => currentSettings.localModels);
@@ -25,6 +27,9 @@ async function collectModelStatuses(): Promise<LocalModelStatusMap> {
     miliProvider.getModelStatus(),
     kokoroProvider.getModelStatus(),
   ]);
+  if (kokoro.backend) {
+    lastKokoroBackend = kokoro.backend;
+  }
   return {
     'mili-tts': mili,
     kokoro,
@@ -50,6 +55,25 @@ async function runModelDownload(modelId: LocalModelId): Promise<LocalModelStatus
   return finalStatuses;
 }
 
+function describeBackend(engine: TtsProviderId): string | null {
+  switch (engine) {
+    case 'mili-tts':
+      return 'WASM';
+    case 'kokoro':
+      if (lastKokoroBackend === 'webgpu-fp32') return 'WebGPU';
+      if (lastKokoroBackend === 'wasm-q8') return 'WASM';
+      return currentSettings.localModels.kokoroDevice === 'wasm' ? 'WASM' : 'WebGPU';
+    case 'sidecar': {
+      const m = currentSettings.sidecar.model.toLowerCase();
+      if (m.includes('kokoro')) return 'Kokoro-82M';
+      if (m.includes('qwen3')) return 'Qwen3-TTS';
+      return '本机';
+    }
+    case 'web-speech':
+      return null;
+  }
+}
+
 const router = new TtsRouter(
   [sidecarProvider, miliProvider, kokoroProvider, webSpeechProvider],
   {
@@ -69,6 +93,7 @@ const queue = new StreamingAudioQueue(router, (event) => {
     chunkIndex: event.chunkIndex,
     blockId: event.blockId,
     activeEngine: event.activeEngine,
+    activeBackend: describeBackend(event.activeEngine),
     status: event.status,
     noticeMessage: event.noticeMessage ?? null,
     errorMessage: event.errorMessage ?? null,
@@ -133,6 +158,7 @@ chrome.runtime.onMessage.addListener((message: RuntimeMessage, _sender, sendResp
         }
         if (message.modelId === 'all' || message.modelId === 'kokoro') {
           await kokoroProvider.clearModelCache();
+          lastKokoroBackend = undefined;
         }
         const statuses = await collectModelStatuses();
         broadcastModelStatuses(statuses);

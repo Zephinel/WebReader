@@ -1,6 +1,14 @@
 import { buildSpeechChunks } from '../src/extractor/speech-preprocessor';
+import {
+  applyModelStatusToSnapshot,
+  applyProgressTransition,
+  createEmptySnapshot,
+  createSwitchingNotice,
+  withNotice,
+} from '../src/shared/state-transitions';
 import { loadSettings, saveSettings } from '../src/shared/storage';
 import type {
+  ActiveNotice,
   PlaybackSnapshot,
   ReadableDocument,
   RuntimeMessage,
@@ -20,19 +28,17 @@ interface PersistedSessionState {
   sessions: Record<string, PlaybackSnapshot>;
 }
 
-function createEmptySnapshot(tabId: number | null): PlaybackSnapshot {
-  return {
-    tabId,
-    status: 'idle',
-    document: null,
-    chunks: [],
-    currentChunkIndex: 0,
-    currentBlockId: null,
-    activeEngine: null,
-    skippedBlockIds: [],
-    errorMessage: null,
-    noticeMessage: null,
-  };
+function didEngineConfigChange(prev: WebReaderSettings, next: WebReaderSettings): boolean {
+  return (
+    prev.routingMode !== next.routingMode ||
+    prev.sidecar.enabled !== next.sidecar.enabled ||
+    prev.sidecar.baseUrl !== next.sidecar.baseUrl ||
+    prev.sidecar.model !== next.sidecar.model ||
+    prev.sidecar.voice !== next.sidecar.voice ||
+    prev.localModels.miliVoice !== next.localModels.miliVoice ||
+    prev.localModels.kokoroVoice !== next.localModels.kokoroVoice ||
+    prev.localModels.kokoroDevice !== next.localModels.kokoroDevice
+  );
 }
 
 export default defineBackground(() => {
@@ -54,7 +60,12 @@ export default defineBackground(() => {
       for (const [key, snap] of Object.entries(saved.sessions ?? {})) {
         const id = Number(key);
         if (!Number.isNaN(id) && !sessions.has(id)) {
-          sessions.set(id, { snapshot: snap });
+          sessions.set(id, {
+            snapshot: {
+              ...createEmptySnapshot(id),
+              ...snap,
+            },
+          });
         }
       }
     } catch {
@@ -131,7 +142,11 @@ export default defineBackground(() => {
     });
   }
 
-  async function startPlaybackFromIndex(tabId: number, startIndex: number): Promise<void> {
+  async function startPlaybackFromIndex(
+    tabId: number,
+    startIndex: number,
+    initialNotice?: ActiveNotice | null,
+  ): Promise<void> {
     const session = getSession(tabId);
     const settings = await loadSettings();
     const { chunks, skippedBlockIds } = session.snapshot;
@@ -139,6 +154,7 @@ export default defineBackground(() => {
     if (chunks.length === 0) {
       session.snapshot = {
         ...session.snapshot,
+        routingMode: settings.routingMode,
         status: 'error',
         errorMessage: '当前页面未提取到可朗读的正文内容。',
       };
@@ -151,13 +167,17 @@ export default defineBackground(() => {
     if (!targetChunk) return;
     activeTabId = tabId;
 
-    session.snapshot = {
-      ...session.snapshot,
-      status: 'loading',
-      currentChunkIndex: clampedIndex,
-      currentBlockId: targetChunk.blockId,
-      errorMessage: null,
-    };
+    session.snapshot = withNotice(
+      {
+        ...session.snapshot,
+        routingMode: settings.routingMode,
+        status: 'loading',
+        currentChunkIndex: clampedIndex,
+        currentBlockId: targetChunk.blockId,
+        errorMessage: null,
+      },
+      initialNotice !== undefined ? initialNotice : session.snapshot.notice,
+    );
     await broadcastState(tabId);
 
     await ensureOffscreenDocument();
@@ -173,30 +193,36 @@ export default defineBackground(() => {
 
   async function extractAndStart(tabId: number, startBlockId?: string): Promise<void> {
     const session = getSession(tabId);
+    const settings = await loadSettings();
     activeTabId = tabId;
-    session.snapshot = {
-      ...session.snapshot,
-      status: 'extracting',
-      errorMessage: null,
-      noticeMessage: null,
-    };
+    session.snapshot = withNotice(
+      {
+        ...session.snapshot,
+        routingMode: settings.routingMode,
+        status: 'extracting',
+        errorMessage: null,
+      },
+      null,
+    );
     await broadcastState(tabId);
 
     try {
       await ensureReaderInjected(tabId);
       const response = (await chrome.tabs.sendMessage(tabId, {
         type: 'EXTRACT_PAGE',
-      } satisfies RuntimeMessage)) as { ok: boolean; document?: ReadableDocument; error?: string } | undefined;
+      } satisfies RuntimeMessage)) as
+        | { ok: boolean; document?: ReadableDocument; error?: string }
+        | undefined;
 
       if (!response?.ok || !response.document) {
         throw new Error(response?.error || '页面正文提取失败');
       }
 
-      const settings = await loadSettings();
       const chunks = buildSpeechChunks(response.document.blocks, settings.codeBlockPolicy);
 
       session.snapshot = {
         ...session.snapshot,
+        routingMode: settings.routingMode,
         document: response.document,
         chunks,
         skippedBlockIds: [],
@@ -208,7 +234,7 @@ export default defineBackground(() => {
         ? Math.max(0, chunks.findIndex((c) => c.blockId === startBlockId))
         : 0;
 
-      await startPlaybackFromIndex(tabId, startIndex);
+      await startPlaybackFromIndex(tabId, startIndex, null);
     } catch (err) {
       session.snapshot = {
         ...session.snapshot,
@@ -219,7 +245,10 @@ export default defineBackground(() => {
     }
   }
 
-  async function resolveTargetTabId(sender: chrome.runtime.MessageSender, explicit?: number): Promise<number | null> {
+  async function resolveTargetTabId(
+    sender: chrome.runtime.MessageSender,
+    explicit?: number,
+  ): Promise<number | null> {
     if (typeof explicit === 'number') return explicit;
     if (typeof sender.tab?.id === 'number') return sender.tab.id;
     if (activeTabId !== null) return activeTabId;
@@ -242,7 +271,23 @@ export default defineBackground(() => {
   });
 
   chrome.runtime.onMessage.addListener((rawMessage: RuntimeMessage, sender, sendResponse) => {
-    if (rawMessage.type === 'STATE_UPDATED' || rawMessage.type === 'MODEL_STATUS_UPDATED') {
+    if (rawMessage.type === 'STATE_UPDATED') {
+      return false;
+    }
+
+    // Mirror live model download progress into the active tab's notice banner so
+    // both Side Panel and Floating Player reflect progress & clear automatically when ready.
+    if (rawMessage.type === 'MODEL_STATUS_UPDATED') {
+      void (async () => {
+        await hydrateFromSessionStorage();
+        if (activeTabId === null) return;
+        const session = getSession(activeTabId);
+        const updated = applyModelStatusToSnapshot(session.snapshot, rawMessage.statuses);
+        if (updated) {
+          session.snapshot = updated;
+          await broadcastState(activeTabId);
+        }
+      })();
       return false;
     }
 
@@ -269,10 +314,11 @@ export default defineBackground(() => {
         case 'GET_STATE': {
           const tabId = await resolveTargetTabId(sender, rawMessage.tabId);
           const settings = await loadSettings();
-          return {
-            snapshot: tabId !== null ? getSession(tabId).snapshot : createEmptySnapshot(null),
-            settings,
-          };
+          const snapshot =
+            tabId !== null
+              ? { ...getSession(tabId).snapshot, routingMode: settings.routingMode }
+              : createEmptySnapshot(null, settings.routingMode);
+          return { snapshot, settings };
         }
 
         case 'START_READING': {
@@ -310,12 +356,15 @@ export default defineBackground(() => {
           const tabId = await resolveTargetTabId(sender);
           if (tabId === null) return { ok: false };
           const session = getSession(tabId);
-          session.snapshot = {
-            ...session.snapshot,
-            status: 'idle',
-            currentBlockId: null,
-            noticeMessage: null,
-          };
+          session.snapshot = withNotice(
+            {
+              ...session.snapshot,
+              status: 'idle',
+              currentBlockId: null,
+              errorMessage: null,
+            },
+            null,
+          );
           await chrome.runtime.sendMessage({ type: 'OFFSCREEN_STOP' } satisfies RuntimeMessage).catch(() => {});
           await broadcastState(tabId);
           return { ok: true };
@@ -327,7 +376,7 @@ export default defineBackground(() => {
           const session = getSession(tabId);
           const idx = session.snapshot.chunks.findIndex((c) => c.blockId === rawMessage.blockId);
           if (idx >= 0) {
-            await startPlaybackFromIndex(tabId, idx);
+            await startPlaybackFromIndex(tabId, idx, null);
           }
           return { ok: true };
         }
@@ -335,7 +384,7 @@ export default defineBackground(() => {
         case 'JUMP_TO_CHUNK': {
           const tabId = await resolveTargetTabId(sender);
           if (tabId === null) return { ok: false };
-          await startPlaybackFromIndex(tabId, rawMessage.chunkIndex);
+          await startPlaybackFromIndex(tabId, rawMessage.chunkIndex, null);
           return { ok: true };
         }
 
@@ -355,7 +404,7 @@ export default defineBackground(() => {
           if (!nextBlock) return { ok: false };
           const chunkIdx = session.snapshot.chunks.findIndex((c) => c.blockId === nextBlock.id);
           if (chunkIdx >= 0) {
-            await startPlaybackFromIndex(tabId, chunkIdx);
+            await startPlaybackFromIndex(tabId, chunkIdx, null);
           }
           return { ok: true };
         }
@@ -389,6 +438,11 @@ export default defineBackground(() => {
           const tabId = await resolveTargetTabId(sender);
           if (tabId !== null) {
             const session = getSession(tabId);
+            session.snapshot = {
+              ...session.snapshot,
+              routingMode: settings.routingMode,
+            };
+
             // Re-chunk if code-block policy changed on an active document.
             if (prev.codeBlockPolicy !== settings.codeBlockPolicy && session.snapshot.document) {
               session.snapshot = {
@@ -396,6 +450,21 @@ export default defineBackground(() => {
                 chunks: buildSpeechChunks(session.snapshot.document.blocks, settings.codeBlockPolicy),
               };
             }
+
+            // If playback is currently active and the user switched mode/engine/voice,
+            // seamlessly apply the new engine from the current sentence with clear live feedback!
+            const isLivePlayback =
+              session.snapshot.status === 'playing' || session.snapshot.status === 'loading';
+            if (isLivePlayback && didEngineConfigChange(prev, settings)) {
+              const switchNotice = createSwitchingNotice(settings.routingMode, settings);
+              await startPlaybackFromIndex(
+                tabId,
+                session.snapshot.currentChunkIndex,
+                switchNotice,
+              );
+              return { ok: true, settings };
+            }
+
             await broadcastState(tabId);
           }
           return { ok: true, settings };
@@ -439,15 +508,7 @@ export default defineBackground(() => {
           if (targetTabId === null) return { ok: true };
           activeTabId = targetTabId;
           const session = getSession(targetTabId);
-          session.snapshot = {
-            ...session.snapshot,
-            status: rawMessage.status,
-            currentChunkIndex: rawMessage.chunkIndex,
-            currentBlockId: rawMessage.blockId || session.snapshot.currentBlockId,
-            activeEngine: rawMessage.activeEngine,
-            noticeMessage: rawMessage.noticeMessage ?? session.snapshot.noticeMessage,
-            errorMessage: rawMessage.errorMessage ?? null,
-          };
+          session.snapshot = applyProgressTransition(session.snapshot, rawMessage);
           await broadcastState(targetTabId);
           return { ok: true };
         }

@@ -16,6 +16,17 @@ export type MiliVoiceId = 'suqing' | 'luchuan' | 'linxi';
 
 export type KokoroDevicePreference = 'auto' | 'webgpu' | 'wasm';
 
+export type NoticeKind = 'info' | 'progress' | 'success' | 'warning';
+
+export interface ActiveNotice {
+  kind: NoticeKind;
+  text: string;
+  /** Optional 0..1 progress bar for background downloads */
+  progress?: number;
+  /** Epoch ms when transient notice should auto-dismiss in UI */
+  expiresAt?: number;
+}
+
 export interface ReadableBlock {
   id: string;
   tag: string;
@@ -69,7 +80,7 @@ export interface LocalModelStatus {
   cachedBytes: number;
   /** Estimated total bytes to download */
   estimatedBytes: number;
-  /** Active runtime backend once initialized (e.g. 'wasm-simd', 'webgpu-fp16', 'wasm-q8') */
+  /** Active runtime backend once initialized (e.g. 'wasm-simd', 'webgpu-fp32', 'wasm-q8') */
   backend?: string;
   errorMessage?: string | null;
 }
@@ -88,13 +99,16 @@ export interface WebReaderSettings {
 export interface PlaybackSnapshot {
   tabId: number | null;
   status: PlaybackStatus;
+  routingMode: TtsRoutingMode;
   document: ReadableDocument | null;
   chunks: SpeechChunk[];
   currentChunkIndex: number;
   currentBlockId: string | null;
   activeEngine: TtsProviderId | null;
+  activeBackend: string | null;
   skippedBlockIds: string[];
   errorMessage: string | null;
+  notice: ActiveNotice | null;
   noticeMessage: string | null;
 }
 
@@ -126,4 +140,14 @@ export type RuntimeMessage =
   | { type: 'OFFSCREEN_GET_MODEL_STATUSES'; settings: WebReaderSettings }
   | { type: 'OFFSCREEN_DOWNLOAD_MODEL'; modelId: LocalModelId; settings: WebReaderSettings }
   | { type: 'OFFSCREEN_CLEAR_MODEL_CACHE'; modelId: LocalModelId | 'all'; settings: WebReaderSettings }
-  | { type: 'OFFSCREEN_PROGRESS'; tabId: number; chunkIndex: number; blockId: string; activeEngine: TtsProviderId; status: PlaybackStatus; noticeMessage?: string | null; errorMessage?: string | null };
+  | {
+      type: 'OFFSCREEN_PROGRESS';
+      tabId: number;
+      chunkIndex: number;
+      blockId: string;
+      activeEngine: TtsProviderId;
+      activeBackend?: string | null;
+      status: PlaybackStatus;
+      noticeMessage?: string | null;
+      errorMessage?: string | null;
+    };

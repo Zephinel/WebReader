@@ -1,5 +1,9 @@
 import { createSignal, For, onSettled, Show } from 'solid-js';
 import {
+  createEmptySnapshot,
+  formatEngineStatusLine,
+} from '../../src/shared/state-transitions';
+import {
   createRecommendedSettings,
   DEFAULT_SETTINGS,
   MLX_KOKORO_SIDECAR_PRESET,
@@ -20,19 +24,9 @@ import { KOKORO_VOICES } from '../../src/tts/kokoro-browser-provider';
 import { MILI_VOICES } from '../../src/tts/mili-tts-provider';
 import { formatBytes } from '../../src/tts/model-cache';
 import type { SidecarHealthResult } from '../../src/tts/openai-sidecar-provider';
+import { NoticeBanner } from '../../src/ui/NoticeBanner';
 
-const EMPTY_SNAPSHOT: PlaybackSnapshot = {
-  tabId: null,
-  status: 'idle',
-  document: null,
-  chunks: [],
-  currentChunkIndex: 0,
-  currentBlockId: null,
-  activeEngine: null,
-  skippedBlockIds: [],
-  errorMessage: null,
-  noticeMessage: null,
-};
+const EMPTY_SNAPSHOT: PlaybackSnapshot = createEmptySnapshot(null);
 
 const INITIAL_MODEL_STATUSES: LocalModelStatusMap = {
   'mili-tts': {
@@ -58,13 +52,6 @@ const INITIAL_MODEL_STATUSES: LocalModelStatusMap = {
 };
 
 const QUICK_RATES = [1.0, 1.25, 1.5, 1.75] as const;
-
-const ENGINE_DISPLAY: Record<string, string> = {
-  sidecar: '本机加速',
-  'mili-tts': '端侧中文',
-  kokoro: '端侧双语',
-  'web-speech': '系统语音',
-};
 
 export function App() {
   const [tab, setTab] = createSignal<'reader' | 'settings'>('reader');
@@ -198,17 +185,29 @@ export function App() {
   const activeSidecarPreset = () =>
     settings().sidecar.model.toLowerCase().includes('qwen3') ? 'qwen3' : 'kokoro';
 
-  const activeEngineLabel = () => {
-    const engine = snapshot().activeEngine;
-    return engine ? `当前：${ENGINE_DISPLAY[engine] ?? engine}` : '点击工具栏图标提取并朗读当前网页';
-  };
+  const activeEngineLabel = () => formatEngineStatusLine(snapshot());
 
   return (
     <div class="flex h-screen flex-col bg-zinc-950 text-zinc-100">
       <header class="flex items-center justify-between border-b border-zinc-800 px-4 py-3">
-        <div>
+        <div class="min-w-0 flex-1 pr-2">
           <h1 class="text-sm font-semibold tracking-tight text-white">WebReader</h1>
-          <p class="text-[11px] text-zinc-400">{activeEngineLabel()}</p>
+          <div class="mt-0.5 flex items-center gap-1.5 text-[11px] text-zinc-400">
+            <span
+              class={[
+                'h-1.5 w-1.5 shrink-0 rounded-full',
+                {
+                  'bg-emerald-400': snapshot().status === 'playing',
+                  'animate-pulse bg-amber-400':
+                    snapshot().status === 'loading' || snapshot().status === 'extracting',
+                  'bg-red-400': snapshot().status === 'error',
+                  'bg-zinc-600':
+                    snapshot().status === 'idle' || snapshot().status === 'paused',
+                },
+              ]}
+            />
+            <span class="truncate">{activeEngineLabel()}</span>
+          </div>
         </div>
         <div class="flex rounded-lg bg-zinc-900 p-0.5 text-xs">
           <button
@@ -244,19 +243,11 @@ export function App() {
         </div>
       </header>
 
-      <Show when={snapshot().errorMessage || snapshot().noticeMessage}>
-        <div
-          class={[
-            'border-b px-4 py-2 text-xs',
-            {
-              'border-red-800/60 bg-red-950/70 text-red-200': Boolean(snapshot().errorMessage),
-              'border-amber-800/40 bg-amber-950/40 text-amber-200': !snapshot().errorMessage,
-            },
-          ]}
-        >
-          {snapshot().errorMessage || snapshot().noticeMessage}
-        </div>
-      </Show>
+      <NoticeBanner
+        notice={snapshot().notice}
+        errorMessage={snapshot().errorMessage}
+        variant="bar"
+      />
 
       <Show when={tab() === 'reader'}>
         <div class="flex items-center gap-2 border-b border-zinc-800/80 px-4 py-2.5">
