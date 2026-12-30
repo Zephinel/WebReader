@@ -55,16 +55,30 @@ describe('llm-refiner', () => {
       spokenText: '这段代码启动了一个独立的语音推理 Worker 线程。',
     });
 
-    // Guardrail: skipping 100% of 4 prose blocks is rejected.
+    // Guardrail: skipping 100% of 4 long prose blocks (>= 40 chars) is rejected.
+    const longProseBlocks: ReadableBlock[] = Array.from({ length: 4 }, (_, i) => ({
+      id: `lp-${i + 1}`,
+      tag: 'p',
+      text: `这是第 ${i + 1} 段较长的真实文章正文内容，用来验证防误删护栏不会把整篇正文全部跳过。`,
+      isCode: false,
+    }));
     const overSkipRaw = JSON.stringify({
+      decisions: longProseBlocks.map((b) => ({ blockId: b.id, action: 'skip' })),
+    });
+    expect(parseRefinementResponse(overSkipRaw, longProseBlocks, true)).toEqual([]);
+
+    // Short video card batches (< 40 chars each) ARE allowed to be skipped completely.
+    const videoCardBatch: ReadableBlock[] = [
+      { id: 'v-1', tag: 'p', text: '机器人动画的终极祖师爷！高达凭什么改变世界？', isCode: false },
+      { id: 'v-2', tag: 'p', text: '机动战士高达观看指南！UC宇宙时间线推荐', isCode: false },
+    ];
+    const skipCardsRaw = JSON.stringify({
       decisions: [
-        { blockId: 'b-1', action: 'skip' },
-        { blockId: 'b-2', action: 'skip' },
-        { blockId: 'b-3', action: 'skip' },
-        { blockId: 'b-6', action: 'skip' },
+        { blockId: 'v-1', action: 'skip', reason: '视频卡片' },
+        { blockId: 'v-2', action: 'skip', reason: '视频卡片' },
       ],
     });
-    expect(parseRefinementResponse(overSkipRaw, sampleBlocks, true)).toEqual([]);
+    expect(parseRefinementResponse(skipCardsRaw, videoCardBatch, true)).toHaveLength(2);
   });
 
   it('refines via OpenAI-compatible API with HTTP 400 response_format fallback and applies spoken rewrites preserving blockId', async () => {
@@ -122,5 +136,30 @@ describe('llm-refiner', () => {
     const chunks = buildSpeechChunks(sampleBlocks, 'placeholder', result.refinements);
     const tableChunk = chunks.find((c) => c.blockId === 'b-5');
     expect(tableChunk?.text).toContain('mili-tts 约 7 兆');
+  });
+
+  it('fails fast with a clear prompt when Chrome Built-in AI is downloadable without user activation', async () => {
+    const g = globalThis as unknown as { LanguageModel?: unknown };
+    const prev = g.LanguageModel;
+    g.LanguageModel = {
+      availability: vi.fn(async () => 'downloadable'),
+      create: vi.fn(),
+    };
+    try {
+      const doc: ReadableDocument = {
+        title: '测试页',
+        url: 'https://example.com',
+        blocks: sampleBlocks,
+      };
+      await expect(
+        refineDocumentBlocks(doc, { ...DEFAULT_LLM_CONFIG, provider: 'chrome-ai' }),
+      ).rejects.toThrow('尚未下载');
+    } finally {
+      if (prev === undefined) {
+        delete g.LanguageModel;
+      } else {
+        g.LanguageModel = prev;
+      }
+    }
   });
 });

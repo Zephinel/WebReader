@@ -154,6 +154,7 @@ export type RuntimeMessage =
   | { type: 'OPEN_SIDEPANEL' }
   | { type: 'TEST_SIDECAR'; config: SidecarConfig }
   | { type: 'REFINE_CONTENT' }
+  | { type: 'APPLY_REFINEMENT'; refinements: Record<string, BlockRefinement>; skippedCount: number; rewrittenCount: number }
   | { type: 'CLEAR_REFINEMENT' }
   | { type: 'TEST_LLM'; config: LlmConfig }
   | { type: 'GET_MODEL_STATUSES' }

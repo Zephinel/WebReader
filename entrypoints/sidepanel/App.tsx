@@ -1,5 +1,10 @@
 import { createSignal, For, onSettled, Show } from 'solid-js';
-import type { LlmHealthResult } from '../../src/extractor/llm-refiner';
+import {
+  downloadChromeAiModel,
+  refineDocumentBlocks,
+  testLlmConnection,
+  type LlmHealthResult,
+} from '../../src/extractor/llm-refiner';
 import {
   formatBytes,
   KOKORO_VOICES,
@@ -127,6 +132,9 @@ export function App() {
   const [testingSidecar, setTestingSidecar] = createSignal(false);
   const [llmTest, setLlmTest] = createSignal<LlmHealthResult | null>(null);
   const [testingLlm, setTestingLlm] = createSignal(false);
+  const [downloadingChromeAi, setDownloadingChromeAi] = createSignal(false);
+  const [chromeAiDownloadPct, setChromeAiDownloadPct] = createSignal(0);
+  const [localRefining, setLocalRefining] = createSignal(false);
 
   const refreshModelStatuses = () => {
     void chrome.runtime
@@ -157,6 +165,11 @@ export function App() {
     setTestingLlm(true);
     setLlmTest(null);
     try {
+      if (cfg.provider === 'chrome-ai') {
+        const res = await testLlmConnection(cfg);
+        setLlmTest(res);
+        return;
+      }
       if (cfg.provider === 'openai-compatible') {
         const granted = await ensureRemoteOriginPermission(cfg.baseUrl);
         if (!granted) {
@@ -174,8 +187,67 @@ export function App() {
     }
   };
 
+  const triggerChromeAiDownload = async () => {
+    setDownloadingChromeAi(true);
+    setChromeAiDownloadPct(2);
+    try {
+      const res = await downloadChromeAiModel((fraction) => {
+        setChromeAiDownloadPct(Math.max(2, Math.round(fraction * 100)));
+      });
+      setLlmTest(res);
+    } finally {
+      setDownloadingChromeAi(false);
+    }
+  };
+
   const triggerAiRefine = async () => {
     const cfg = settings().llm;
+    const doc = snapshot().document;
+    if (!doc) return;
+
+    // Run Chrome Built-in AI directly in the Side Panel window so Chrome's user-activation
+    // gesture is preserved when `LanguageModel` is `downloadable` or prompts interactively.
+    if (cfg.provider === 'chrome-ai') {
+      setLocalRefining(true);
+      setSnapshot((prev) => ({
+        ...prev,
+        refinementStatus: 'refining',
+        notice: { kind: 'progress', text: '正在连接 Chrome 内置 AI…', progress: 0.08 },
+        noticeMessage: '正在连接 Chrome 内置 AI…',
+      }));
+      try {
+        const result = await refineDocumentBlocks(doc, cfg, {
+          onProgress: (p) => {
+            const text =
+              p.stageLabel ||
+              `正在用 Chrome 内置 AI 精筛 (${Math.min(p.completedBatches + 1, p.totalBatches)}/${p.totalBatches})…`;
+            setSnapshot((prev) => ({
+              ...prev,
+              notice: { kind: 'progress', text, progress: p.fraction },
+              noticeMessage: text,
+            }));
+          },
+        });
+        await chrome.runtime.sendMessage({
+          type: 'APPLY_REFINEMENT',
+          refinements: result.refinements,
+          skippedCount: result.skippedCount,
+          rewrittenCount: result.rewrittenCount,
+        } satisfies RuntimeMessage);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        setSnapshot((prev) => ({
+          ...prev,
+          refinementStatus: 'error',
+          notice: { kind: 'warning', text: `AI 精筛未完成：${msg}` },
+          noticeMessage: `AI 精筛未完成：${msg}`,
+        }));
+      } finally {
+        setLocalRefining(false);
+      }
+      return;
+    }
+
     if (cfg.provider === 'openai-compatible') {
       const granted = await ensureRemoteOriginPermission(cfg.baseUrl);
       if (!granted) return;
@@ -404,7 +476,7 @@ export function App() {
             <Show when={snapshot().document}>
               <button
                 type="button"
-                disabled={snapshot().refinementStatus === 'refining'}
+                disabled={localRefining() || snapshot().refinementStatus === 'refining'}
                 onClick={() => void triggerAiRefine()}
                 title="用 AI 过滤广告/推广并口语化代码与表格"
                 class={[
@@ -417,7 +489,7 @@ export function App() {
                   },
                 ]}
               >
-                {snapshot().refinementStatus === 'refining' ? '精筛中…' : 'AI 精筛'}
+                {localRefining() || snapshot().refinementStatus === 'refining' ? '精筛中…' : 'AI 精筛'}
               </button>
               <Show when={snapshot().refinementStatus === 'done'}>
                 <button
@@ -1117,20 +1189,51 @@ export function App() {
                   </div>
                 </Show>
 
-                <div class="flex items-center gap-2 pt-0.5">
-                  <button
-                    type="button"
-                    disabled={testingLlm()}
-                    onClick={() => void runLlmTest()}
-                    class="rounded-lg bg-zinc-800 px-2.5 py-1 text-[11px] font-medium text-zinc-100 hover:bg-zinc-700 disabled:opacity-50"
-                  >
-                    {testingLlm() ? '检测中…' : '测试可用性'}
-                  </button>
+                <div class="space-y-2 pt-0.5">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={testingLlm() || downloadingChromeAi()}
+                      onClick={() => void runLlmTest()}
+                      class="rounded-lg bg-zinc-800 px-2.5 py-1 text-[11px] font-medium text-zinc-100 hover:bg-zinc-700 disabled:opacity-50"
+                    >
+                      {testingLlm() ? '检测中…' : '测试可用性'}
+                    </button>
+                    <Show
+                      when={
+                        settings().llm.provider === 'chrome-ai' &&
+                        (llmTest()?.chromeAiAvailability === 'downloadable' ||
+                          llmTest()?.chromeAiAvailability === 'downloading' ||
+                          downloadingChromeAi())
+                      }
+                    >
+                      <button
+                        type="button"
+                        disabled={downloadingChromeAi()}
+                        onClick={() => void triggerChromeAiDownload()}
+                        class="rounded-lg bg-amber-500 px-2.5 py-1 text-[11px] font-medium text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
+                      >
+                        {downloadingChromeAi()
+                          ? `下载中 ${chromeAiDownloadPct()}%`
+                          : '下载 Gemini Nano'}
+                      </button>
+                    </Show>
+                  </div>
+
+                  <Show when={downloadingChromeAi()}>
+                    <div class="h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
+                      <div
+                        class="h-full bg-amber-500 transition-all"
+                        style={{ width: `${chromeAiDownloadPct()}%` }}
+                      />
+                    </div>
+                  </Show>
+
                   <Show when={llmTest()}>
                     {(result) => (
-                      <span
+                      <p
                         class={[
-                          'truncate text-[11px]',
+                          'text-[11px] leading-snug',
                           {
                             'text-emerald-400': result().ok,
                             'text-red-400': !result().ok,
@@ -1138,7 +1241,7 @@ export function App() {
                         ]}
                       >
                         {result().message}
-                      </span>
+                      </p>
                     )}
                   </Show>
                 </div>

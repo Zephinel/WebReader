@@ -269,7 +269,12 @@ export default defineBackground(() => {
   async function runLlmRefinement(
     doc: ReadableDocument,
     config: WebReaderSettings['llm'],
-    onProgress: (p: { completedBatches: number; totalBatches: number; fraction: number }) => void,
+    onProgress: (p: {
+      completedBatches: number;
+      totalBatches: number;
+      fraction: number;
+      stageLabel?: string;
+    }) => void,
   ): Promise<RefinementResult> {
     if (config.provider === 'chrome-ai') {
       // Chrome Built-in AI (`LanguageModel` / `ai.languageModel`) is reliably available in Window
@@ -290,6 +295,62 @@ export default defineBackground(() => {
     }
 
     return refineDocumentBlocks(doc, config, { onProgress });
+  }
+
+  async function applyRefinementResult(
+    tabId: number,
+    result: RefinementResult,
+    options: { restartPlayback: boolean },
+  ): Promise<void> {
+    const session = getSession(tabId);
+    const doc = session.snapshot.document;
+    if (!doc) return;
+    const settings = await loadSettings();
+
+    const mergedSkipped = new Set(session.snapshot.skippedBlockIds);
+    for (const item of Object.values(result.refinements)) {
+      if (item.action === 'skip') {
+        mergedSkipped.add(item.blockId);
+      }
+    }
+
+    const nextChunks = buildSpeechChunks(
+      doc.blocks,
+      settings.codeBlockPolicy,
+      result.refinements,
+    );
+
+    const summaryParts: string[] = [];
+    if (result.skippedCount > 0) summaryParts.push(`跳过 ${result.skippedCount} 段噪音`);
+    if (result.rewrittenCount > 0) summaryParts.push(`口语化 ${result.rewrittenCount} 段代码/表格`);
+    const summaryText =
+      summaryParts.length > 0
+        ? `AI 精筛完成：${summaryParts.join('，')}`
+        : 'AI 精筛完成：正文很干净，未发现明显广告噪音';
+
+    const prevBlockId = session.snapshot.currentBlockId;
+    const nextChunkIdx = prevBlockId
+      ? Math.max(0, nextChunks.findIndex((c) => c.blockId === prevBlockId))
+      : 0;
+
+    session.snapshot = withNotice(
+      {
+        ...session.snapshot,
+        chunks: nextChunks,
+        skippedBlockIds: Array.from(mergedSkipped),
+        refinementStatus: 'done',
+        refinements: result.refinements,
+        currentChunkIndex: nextChunkIdx,
+      },
+      { kind: 'success', text: summaryText, expiresAt: Date.now() + 4000 },
+    );
+    await broadcastState(tabId);
+
+    const isLive =
+      session.snapshot.status === 'playing' || session.snapshot.status === 'loading';
+    if (options.restartPlayback && isLive) {
+      await startPlaybackFromIndex(tabId, nextChunkIdx, session.snapshot.notice);
+    }
   }
 
   async function refineTabDocument(
@@ -316,57 +377,15 @@ export default defineBackground(() => {
       const result = await runLlmRefinement(doc, settings.llm, (p) => {
         session.snapshot = withNotice(session.snapshot, {
           kind: 'progress',
-          text: `正在用 AI 精筛正文 (${Math.min(p.completedBatches + 1, p.totalBatches)}/${p.totalBatches})…`,
+          text:
+            p.stageLabel ||
+            `正在用 AI 精筛正文 (${Math.min(p.completedBatches + 1, p.totalBatches)}/${p.totalBatches})…`,
           progress: p.fraction,
         });
         void broadcastState(tabId);
       });
 
-      const mergedSkipped = new Set(session.snapshot.skippedBlockIds);
-      for (const item of Object.values(result.refinements)) {
-        if (item.action === 'skip') {
-          mergedSkipped.add(item.blockId);
-        }
-      }
-
-      const nextChunks = buildSpeechChunks(
-        doc.blocks,
-        settings.codeBlockPolicy,
-        result.refinements,
-      );
-
-      const summaryParts: string[] = [];
-      if (result.skippedCount > 0) summaryParts.push(`跳过 ${result.skippedCount} 段噪音`);
-      if (result.rewrittenCount > 0) summaryParts.push(`口语化 ${result.rewrittenCount} 段代码/表格`);
-      const summaryText =
-        summaryParts.length > 0
-          ? `AI 精筛完成：${summaryParts.join('，')}`
-          : 'AI 精筛完成：正文很干净，未发现广告噪音';
-
-      const prevBlockId = session.snapshot.currentBlockId;
-      const nextChunkIdx = prevBlockId
-        ? Math.max(0, nextChunks.findIndex((c) => c.blockId === prevBlockId))
-        : 0;
-
-      session.snapshot = withNotice(
-        {
-          ...session.snapshot,
-          chunks: nextChunks,
-          skippedBlockIds: Array.from(mergedSkipped),
-          refinementStatus: 'done',
-          refinements: result.refinements,
-          currentChunkIndex: nextChunkIdx,
-        },
-        { kind: 'success', text: summaryText, expiresAt: Date.now() + 4000 },
-      );
-      await broadcastState(tabId);
-
-      const isLive =
-        session.snapshot.status === 'playing' || session.snapshot.status === 'loading';
-      if (options.restartPlayback && isLive) {
-        await startPlaybackFromIndex(tabId, nextChunkIdx, session.snapshot.notice);
-      }
-
+      await applyRefinementResult(tabId, result, options);
       return { ok: true };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -655,6 +674,21 @@ export default defineBackground(() => {
           const tabId = await resolveTargetTabId(sender);
           if (tabId === null) return { ok: false, error: '未找到活动标签页' };
           return refineTabDocument(tabId, { restartPlayback: true });
+        }
+
+        case 'APPLY_REFINEMENT': {
+          const tabId = await resolveTargetTabId(sender);
+          if (tabId === null) return { ok: false, error: '未找到活动标签页' };
+          await applyRefinementResult(
+            tabId,
+            {
+              refinements: rawMessage.refinements,
+              skippedCount: rawMessage.skippedCount,
+              rewrittenCount: rawMessage.rewrittenCount,
+            },
+            { restartPlayback: true },
+          );
+          return { ok: true };
         }
 
         case 'CLEAR_REFINEMENT': {

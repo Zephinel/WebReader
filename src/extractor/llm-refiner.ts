@@ -9,12 +9,15 @@ export interface LlmHealthResult {
   ok: boolean;
   message: string;
   latencyMs: number;
+  /** Chrome Built-in AI availability state ('available' | 'downloadable' | 'downloading' | 'unavailable') */
+  chromeAiAvailability?: string;
 }
 
 export interface RefinementProgress {
   completedBatches: number;
   totalBatches: number;
   fraction: number;
+  stageLabel?: string;
 }
 
 export interface RefinementResult {
@@ -23,28 +26,55 @@ export interface RefinementResult {
   rewrittenCount: number;
 }
 
+interface ChromeAiDownloadMonitor {
+  addEventListener(
+    type: 'downloadprogress',
+    listener: (event: { loaded?: number; total?: number }) => void,
+  ): void;
+}
+
 interface ChromeLanguageModelSession {
   prompt(input: string, opts?: { signal?: AbortSignal }): Promise<string>;
   destroy?(): void;
 }
 
 interface ChromeLanguageModelApi {
-  availability?(): Promise<string>;
+  availability?(opts?: Record<string, unknown>): Promise<string>;
   capabilities?(): Promise<{ available?: string }>;
   create(opts?: {
     systemPrompt?: string;
     initialPrompts?: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>;
     temperature?: number;
     topK?: number;
+    signal?: AbortSignal;
+    monitor?: (monitor: ChromeAiDownloadMonitor) => void;
   }): Promise<ChromeLanguageModelSession>;
 }
 
-function getChromeAiApi(): ChromeLanguageModelApi | null {
+function getChromeAiApi(): { api: ChromeLanguageModelApi; isModern: boolean } | null {
   const g = globalThis as unknown as {
     LanguageModel?: ChromeLanguageModelApi;
     ai?: { languageModel?: ChromeLanguageModelApi };
   };
-  return g.LanguageModel ?? g.ai?.languageModel ?? null;
+  if (g.LanguageModel) return { api: g.LanguageModel, isModern: true };
+  if (g.ai?.languageModel) return { api: g.ai.languageModel, isModern: false };
+  return null;
+}
+
+async function queryChromeAiAvailability(api: ChromeLanguageModelApi): Promise<string> {
+  if (api.availability) {
+    return api.availability();
+  }
+  const cap = await api.capabilities?.();
+  return cap?.available ?? 'unavailable';
+}
+
+function hasUserActivation(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const nav = navigator as Navigator & {
+    userActivation?: { isActive?: boolean; hasBeenActive?: boolean };
+  };
+  return Boolean(nav.userActivation?.isActive);
 }
 
 function normalizeBaseUrl(raw: string): string {
@@ -52,9 +82,8 @@ function normalizeBaseUrl(raw: string): string {
 }
 
 /**
- * Splits extracted blocks into context-bounded batches (default ~2800 chars)
- * so both Chrome Built-in AI (Gemini Nano ~2K-4K token window) and local/remote LLMs
- * can refine long articles cleanly without truncation (D-3, D-8).
+ * Splits extracted blocks into context-bounded batches so both Chrome Built-in AI
+ * (Gemini Nano ~2K-4K token window) and local/remote LLMs refine long articles cleanly (D-3, D-8).
  */
 export function batchBlocksForLlm(
   blocks: ReadableBlock[],
@@ -87,24 +116,31 @@ export function batchBlocksForLlm(
 
 function buildSystemPrompt(rewriteComplexBlocks: boolean): string {
   const rewriteRule = rewriteComplexBlocks
-    ? `- For [CODE] or [TABLE] blocks that are valuable to the article, you MAY set "action": "rewrite" with a concise, natural spoken summary in "spokenText" (1-2 sentences matching the article's language) and short "reason" (e.g. "代码摘要" or "表格摘要"). Never rewrite normal prose paragraphs.`
-    : `- Do NOT rewrite any blocks; only output "skip" for noise/ads.`;
+    ? '- For valuable [CODE] or [TABLE] blocks, you MAY output "action":"rewrite" with a concise 1-2 sentence spoken summary in "spokenText" and short "reason" ("代码摘要" or "表格摘要"). Never rewrite normal prose paragraphs.'
+    : '- Never rewrite blocks; only output "skip" for noise.';
 
   return [
-    'You are a web-article audio-reading filter.',
-    'Given numbered DOM blocks from a web article, identify ONLY blocks that should be skipped when reading aloud (inline ads, sponsored promotions, subscription/newsletter CTAs, "follow us / scan QR code / share / related articles" boilerplate, author promo footers, cookie/login notices, comment prompts, or stray navigation breadcrumbs).',
-    'Keep all genuine article headings, narrative prose, quotes, and meaningful lists.',
+    'You filter web page blocks before text-to-speech audio reading.',
+    'Mark a block as "skip" ONLY when it is NOT genuine article body prose, including:',
+    '1. Video/card carousel items, clickbait video titles, video durations (e.g. "07:04"), "秒懂百科" / "秒懂TA" cards;',
+    '2. Encyclopedia/site UI controls, stats, disambiguation prompts ("展开5个同名词条", "浏览次数", "编辑次数", "词条统计", "相关星图");',
+    '3. Ads, sponsored promos, QR code / WeChat follow / newsletter CTAs, related-article lists, cookie/login prompts, navigation breadcrumbs.',
+    'Keep real article headings, definitions, narrative paragraphs, quotes, and informative lists.',
     rewriteRule,
-    'Return STRICT JSON only (no markdown fences, no commentary) with this schema:',
-    '{"decisions":[{"blockId":"b-1","action":"skip","reason":"推广导流"}]}',
-    'Omit blocks whose action is "keep". Keep "reason" under 10 characters in Chinese.',
+    'Output STRICT JSON only (no markdown fences, no extra text). Omit blocks that should be kept.',
+    'Example input:',
+    '[b-1] (p) 展开5个同名词条',
+    '[b-2] (p) 机器人动画的终极祖师爷！47年前的高达凭什么改变世界？',
+    '[b-3] (p) 《机动战士高达》是日升工作室制作的原创科幻电视动画系列，首作于1979年播出。',
+    'Example output:',
+    '{"decisions":[{"blockId":"b-1","action":"skip","reason":"词条UI"},{"blockId":"b-2","action":"skip","reason":"视频卡片"}]}',
   ].join('\n');
 }
 
 function buildUserPrompt(title: string, batch: ReadableBlock[]): string {
   const lines = batch.map((b) => {
     const kind = b.isCode ? '[CODE] ' : b.isTable ? '[TABLE] ' : '';
-    const snippet = b.text.length > 600 ? `${b.text.slice(0, 600)}…` : b.text;
+    const snippet = b.text.length > 500 ? `${b.text.slice(0, 500)}…` : b.text;
     return `[${b.id}] (${b.tag}) ${kind}${snippet}`;
   });
   return `Article title: ${title}\n\nBlocks:\n${lines.join('\n')}`;
@@ -118,7 +154,6 @@ function extractJsonPayload(raw: string): unknown {
   try {
     return JSON.parse(candidate);
   } catch {
-    // Try extracting the outermost JSON object or array if the model added extra prose.
     const objStart = candidate.indexOf('{');
     const objEnd = candidate.lastIndexOf('}');
     if (objStart >= 0 && objEnd > objStart) {
@@ -195,47 +230,147 @@ export function parseRefinementResponse(
     }
   }
 
-  // Guardrail: if the LLM tried to skip almost all prose in a substantial batch, ignore skips.
-  const proseBlocks = batch.filter((b) => !b.isCode && !b.isTable);
-  const skippedProse = accepted.filter((item) => {
+  // Guardrail: only protect long-prose paragraphs (>= 40 chars) from wholesale accidental deletion.
+  // Short card/carousel batches (like Baidu Baike video strips) are allowed to be skipped completely.
+  const longProseBlocks = batch.filter(
+    (b) => !b.isCode && !b.isTable && b.text.length >= 40,
+  );
+  const skippedLongProse = accepted.filter((item) => {
     if (item.action !== 'skip') return false;
     const b = blockMap.get(item.blockId);
-    return Boolean(b && !b.isCode && !b.isTable);
+    return Boolean(b && !b.isCode && !b.isTable && b.text.length >= 40);
   });
-  if (proseBlocks.length >= 4 && skippedProse.length / proseBlocks.length > 0.85) {
+  if (longProseBlocks.length >= 4 && skippedLongProse.length / longProseBlocks.length > 0.85) {
     return accepted.filter((item) => item.action !== 'skip');
   }
 
   return accepted;
 }
 
-async function promptChromeAi(
-  systemPrompt: string,
-  userPrompt: string,
-  signal?: AbortSignal,
-): Promise<string> {
-  const api = getChromeAiApi();
-  if (!api) {
-    throw new Error('当前 Chrome 未启用内置 AI (Prompt API)，请在设置中改用本机 Ollama 或远程 API');
+/**
+ * Triggers Chrome Built-in AI (Gemini Nano) download directly inside a user click gesture
+ * in Side Panel, reporting download progress (0..1) via `onProgress`.
+ */
+export async function downloadChromeAiModel(
+  onProgress?: (fraction: number) => void,
+): Promise<LlmHealthResult> {
+  const startedAt = Date.now();
+  const handle = getChromeAiApi();
+  if (!handle) {
+    return {
+      ok: false,
+      message: '当前 Chrome 未启用内置 AI (Prompt API)',
+      latencyMs: 0,
+      chromeAiAvailability: 'unavailable',
+    };
   }
 
-  const avail = api.availability
-    ? await api.availability()
-    : (await api.capabilities?.())?.available;
+  try {
+    const createOpts = handle.isModern
+      ? {
+          temperature: 0.1,
+          topK: 3,
+          monitor(m: ChromeAiDownloadMonitor) {
+            m.addEventListener('downloadprogress', (e) => {
+              const loaded = typeof e.loaded === 'number' ? e.loaded : 0;
+              const total = typeof e.total === 'number' && e.total > 0 ? e.total : 1;
+              const fraction = total === 1 && loaded <= 1 ? loaded : loaded / total;
+              onProgress?.(Math.max(0.01, Math.min(1, fraction)));
+            });
+          },
+        }
+      : {
+          monitor(m: ChromeAiDownloadMonitor) {
+            m.addEventListener('downloadprogress', (e) => {
+              const loaded = typeof e.loaded === 'number' ? e.loaded : 0;
+              const total = typeof e.total === 'number' && e.total > 0 ? e.total : 1;
+              const fraction = total === 1 && loaded <= 1 ? loaded : loaded / total;
+              onProgress?.(Math.max(0.01, Math.min(1, fraction)));
+            });
+          },
+        };
+
+    const session = await handle.api.create(createOpts);
+    session.destroy?.();
+    onProgress?.(1);
+    return {
+      ok: true,
+      message: 'Chrome 内置 AI (Gemini Nano) 已下载就绪',
+      latencyMs: Date.now() - startedAt,
+      chromeAiAvailability: 'available',
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      message: `下载失败：${err instanceof Error ? err.message : String(err)}`,
+      latencyMs: Date.now() - startedAt,
+      chromeAiAvailability: 'downloadable',
+    };
+  }
+}
+
+async function createChromeAiSession(
+  systemPrompt: string,
+  onDownloadProgress?: (fraction: number) => void,
+  signal?: AbortSignal,
+): Promise<ChromeLanguageModelSession> {
+  const handle = getChromeAiApi();
+  if (!handle) {
+    throw new Error('当前 Chrome 未启用内置 AI (Prompt API)，请改用本机 Ollama 或远程 API');
+  }
+
+  const avail = await queryChromeAiAvailability(handle.api);
   if (avail === 'no' || avail === 'unavailable') {
     throw new Error('Chrome 内置 AI (Gemini Nano) 在当前设备不可用，请切换本机 Ollama 或远程 API');
   }
 
-  const session = await api.create({
+  if ((avail === 'downloadable' || avail === 'after-download') && !hasUserActivation()) {
+    throw new Error(
+      'Chrome 内置 AI 尚未下载，请先到「设置 → AI 正文精筛」点击「下载 Gemini Nano」（或在正文页手动点击「AI 精筛」）',
+    );
+  }
+
+  const monitor = onDownloadProgress
+    ? (m: ChromeAiDownloadMonitor) => {
+        m.addEventListener('downloadprogress', (e) => {
+          const loaded = typeof e.loaded === 'number' ? e.loaded : 0;
+          const total = typeof e.total === 'number' && e.total > 0 ? e.total : 1;
+          const fraction = total === 1 && loaded <= 1 ? loaded : loaded / total;
+          onDownloadProgress(Math.max(0.01, Math.min(0.99, fraction)));
+        });
+      }
+    : undefined;
+
+  if (handle.isModern) {
+    return handle.api.create({
+      initialPrompts: [{ role: 'system', content: systemPrompt }],
+      temperature: 0.1,
+      topK: 3,
+      signal,
+      monitor,
+    });
+  }
+
+  return handle.api.create({
     systemPrompt,
-    initialPrompts: [{ role: 'system', content: systemPrompt }],
     temperature: 0.1,
     topK: 3,
+    signal,
+    monitor,
   });
+}
+
+async function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    return await session.prompt(userPrompt, { signal });
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`${label}超时（>${Math.round(ms / 1000)}s）`)), ms);
+      }),
+    ]);
   } finally {
-    session.destroy?.();
+    if (timer) clearTimeout(timer);
   }
 }
 
@@ -273,21 +408,28 @@ async function promptOpenAiCompatible(
       ...(withResponseFormat ? { response_format: { type: 'json_object' } } : {}),
     });
 
-  let res = await fetchImpl(`${baseUrl}/chat/completions`, {
-    method: 'POST',
-    headers,
-    signal,
-    body: buildBody(true),
-  });
-
-  // Some local OpenAI-compatible servers reject `response_format: { type: 'json_object' }`.
-  if (res.status === 400) {
-    res = await fetchImpl(`${baseUrl}/chat/completions`, {
+  let res = await withTimeout(
+    fetchImpl(`${baseUrl}/chat/completions`, {
       method: 'POST',
       headers,
       signal,
-      body: buildBody(false),
-    });
+      body: buildBody(true),
+    }),
+    45_000,
+    'LLM 精筛',
+  );
+
+  if (res.status === 400) {
+    res = await withTimeout(
+      fetchImpl(`${baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers,
+        signal,
+        body: buildBody(false),
+      }),
+      45_000,
+      'LLM 精筛',
+    );
   }
 
   if (!res.ok) {
@@ -314,39 +456,46 @@ export async function testLlmConnection(
   const startedAt = Date.now();
 
   if (config.provider === 'chrome-ai') {
-    const api = getChromeAiApi();
+    const handle = getChromeAiApi();
     const latencyMs = Date.now() - startedAt;
-    if (!api) {
+    if (!handle) {
       return {
         ok: false,
         message: '未检测到 Chrome 内置 AI（可在 chrome://flags 开启 Prompt API，或改用 Ollama / 远程 API）',
         latencyMs,
+        chromeAiAvailability: 'unavailable',
       };
     }
     try {
-      const avail = api.availability
-        ? await api.availability()
-        : (await api.capabilities?.())?.available;
+      const avail = await queryChromeAiAvailability(handle.api);
       if (avail === 'available' || avail === 'readily') {
-        return { ok: true, message: 'Chrome 内置 AI (Gemini Nano) 已就绪', latencyMs };
+        return {
+          ok: true,
+          message: 'Chrome 内置 AI (Gemini Nano) 已就绪',
+          latencyMs,
+          chromeAiAvailability: 'available',
+        };
       }
       if (avail === 'downloadable' || avail === 'downloading' || avail === 'after-download') {
         return {
           ok: true,
-          message: `Chrome 内置 AI 可用（状态：${avail}，首次精筛时自动下载）`,
+          message: 'Chrome 内置 AI 尚未下载，请点击右侧「下载 Gemini Nano」后再启用精筛',
           latencyMs,
+          chromeAiAvailability: avail === 'downloading' ? 'downloading' : 'downloadable',
         };
       }
       return {
         ok: false,
-        message: `Chrome 内置 AI 当前不可用（状态：${avail ?? 'unknown'}）`,
+        message: `Chrome 内置 AI 当前不可用（状态：${avail}）`,
         latencyMs,
+        chromeAiAvailability: 'unavailable',
       };
     } catch (err) {
       return {
         ok: false,
         message: `检测 Chrome 内置 AI 失败（${err instanceof Error ? err.message : String(err)}）`,
         latencyMs,
+        chromeAiAvailability: 'unavailable',
       };
     }
   }
@@ -423,7 +572,12 @@ export async function refineDocumentBlocks(
     fetchImpl?: typeof fetch;
   } = {},
 ): Promise<RefinementResult> {
-  const batches = batchBlocksForLlm(doc.blocks);
+  const isSmallLocal = config.provider === 'chrome-ai';
+  const batches = batchBlocksForLlm(
+    doc.blocks,
+    isSmallLocal ? 1600 : 2800,
+    isSmallLocal ? 12 : 20,
+  );
   if (batches.length === 0) {
     return { refinements: {}, skippedCount: 0, rewrittenCount: 0 };
   }
@@ -433,26 +587,80 @@ export async function refineDocumentBlocks(
   const systemPrompt = buildSystemPrompt(config.rewriteComplexBlocks);
   const refinements: Record<string, BlockRefinement> = {};
 
-  for (let i = 0; i < batches.length; i += 1) {
-    if (options.signal?.aborted) {
-      throw new DOMException('Aborted', 'AbortError');
+  if (config.provider === 'chrome-ai') {
+    // Reuse one session per batch (or create fresh per batch after download) with explicit download progress.
+    const warmup = await createChromeAiSession(
+      systemPrompt,
+      (fraction) => {
+        options.onProgress?.({
+          completedBatches: 0,
+          totalBatches: batches.length,
+          fraction: fraction * 0.5,
+          stageLabel: `正在下载 Chrome 内置 AI (${Math.round(fraction * 100)}%)…`,
+        });
+      },
+      options.signal,
+    );
+
+    try {
+      for (let i = 0; i < batches.length; i += 1) {
+        if (options.signal?.aborted) {
+          throw new DOMException('Aborted', 'AbortError');
+        }
+        const batch = batches[i]!;
+        options.onProgress?.({
+          completedBatches: i,
+          totalBatches: batches.length,
+          fraction: Math.max(0.05, i / batches.length),
+          stageLabel: `正在用 Chrome 内置 AI 精筛 (${i + 1}/${batches.length})…`,
+        });
+
+        const session =
+          i === 0 ? warmup : await createChromeAiSession(systemPrompt, undefined, options.signal);
+        try {
+          const raw = await withTimeout(
+            session.prompt(buildUserPrompt(doc.title, batch), { signal: options.signal }),
+            35_000,
+            'Chrome 内置 AI 精筛',
+          );
+          const decisions = parseRefinementResponse(raw, batch, config.rewriteComplexBlocks);
+          for (const item of decisions) {
+            refinements[item.blockId] = item;
+          }
+        } catch {
+          // If one batch returns non-JSON from a small local model, continue refining remaining batches.
+        } finally {
+          if (i > 0) session.destroy?.();
+        }
+      }
+    } finally {
+      warmup.destroy?.();
     }
-    const batch = batches[i]!;
-    options.onProgress?.({
-      completedBatches: i,
-      totalBatches: batches.length,
-      fraction: Math.max(0.05, i / batches.length),
-    });
+  } else {
+    for (let i = 0; i < batches.length; i += 1) {
+      if (options.signal?.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
+      const batch = batches[i]!;
+      options.onProgress?.({
+        completedBatches: i,
+        totalBatches: batches.length,
+        fraction: Math.max(0.05, i / batches.length),
+        stageLabel: `正在用 AI 精筛正文 (${i + 1}/${batches.length})…`,
+      });
 
-    const userPrompt = buildUserPrompt(doc.title, batch);
-    const raw =
-      config.provider === 'chrome-ai'
-        ? await promptChromeAi(systemPrompt, userPrompt, options.signal)
-        : await promptOpenAiCompatible(config, systemPrompt, userPrompt, doFetch, options.signal);
-
-    const decisions = parseRefinementResponse(raw, batch, config.rewriteComplexBlocks);
-    for (const item of decisions) {
-      refinements[item.blockId] = item;
+      const userPrompt = buildUserPrompt(doc.title, batch);
+      const raw = await promptOpenAiCompatible(
+        config,
+        systemPrompt,
+        userPrompt,
+        doFetch,
+        options.signal,
+      );
+      const decisions = parseRefinementResponse(raw, batch, config.rewriteComplexBlocks);
+      for (const item of decisions) {
+        refinements[item.blockId] = item;
+      }
     }
   }
 

@@ -6,6 +6,14 @@ export const BLOCK_ATTR = 'data-webreader-block';
 const BLOCK_SELECTOR = 'h1, h2, h3, h4, h5, h6, p, li, blockquote, pre, table';
 const NOISE_TAGS = new Set(['NAV', 'HEADER', 'FOOTER', 'ASIDE', 'SCRIPT', 'STYLE', 'NOSCRIPT']);
 
+// Pure video durations (01:12, 01:07:04), bare numbers/counters, or common page widget labels
+const DURATION_ONLY_RE = /^\d{1,2}:\d{2}(?::\d{2})?$/;
+const COUNTER_ONLY_RE = /^[\d,.\s+%kKwW万亿条人个次赞]+$/;
+const UI_BOILERPLATE_RE =
+  /^(中文|英文|English|简体中文|繁體中文|收起|展开|查看更多|查看全部|展开\d+个.*|订阅更新|播报|编辑|讨论|上传视频|分享|点赞|收藏|转发|评论|登录|注册|关注|举报|返回顶部|秒懂TA|秒懂百科|相关星图|词条统计|作品与内容|创作与版权|衍生与跨媒体内容|角色与机体)$/i;
+const WIDGET_CLASS_RE =
+  /(carousel|swiper|slider|video-?card|miaodong|second-?know|lemma-?nav|catalog|breadcrumb|toolbar|share-?bar|recommend|related|ad-?banner|promo)/i;
+
 function normalizeText(raw: string): string {
   return raw.replace(/\s+/g, ' ').trim();
 }
@@ -26,16 +34,74 @@ function extractBlockText(el: Element): string {
 }
 
 function isInsideNoise(el: Element): boolean {
-  let curr: Element | null = el.parentElement;
+  let curr: Element | null = el;
   while (curr) {
     if (NOISE_TAGS.has(curr.tagName)) return true;
     const role = curr.getAttribute('role');
-    if (role === 'navigation' || role === 'banner' || role === 'contentinfo' || role === 'complementary') {
+    if (
+      role === 'navigation' ||
+      role === 'banner' ||
+      role === 'contentinfo' ||
+      role === 'complementary' ||
+      role === 'tablist'
+    ) {
       return true;
     }
+    const cls = typeof curr.className === 'string' ? curr.className : '';
+    if (cls && WIDGET_CLASS_RE.test(cls)) return true;
     curr = curr.parentElement;
   }
   return false;
+}
+
+/**
+ * Heuristic filter that strips obvious non-article micro-noise (video durations like `07:04`,
+ * bare numeric counters, encyclopedia/UI buttons, and ultra-short non-heading labels)
+ * before TTS or optional Layer 2 LLM refinement (D-3).
+ */
+export function isNoisyBlockText(text: string, tag: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return true;
+  if (DURATION_ONLY_RE.test(trimmed)) return true;
+  if (COUNTER_ONLY_RE.test(trimmed)) return true;
+  if (UI_BOILERPLATE_RE.test(trimmed)) return true;
+
+  // Non-heading micro-labels without sentence punctuation (e.g. "中文", "播报", "目录")
+  const isHeading = /^h[1-4]$/i.test(tag);
+  if (!isHeading && trimmed.length <= 4 && !/[。！？.!?]/.test(trimmed)) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Drops carousel/swiper duplicate clones and repeated short boilerplate labels while
+ * preserving genuine article paragraphs.
+ */
+function deduplicateAndFilterBlocks(blocks: ReadableBlock[]): ReadableBlock[] {
+  const seenShort = new Set<string>();
+  const result: ReadableBlock[] = [];
+
+  for (const block of blocks) {
+    if (!block.isCode && !block.isTable && isNoisyBlockText(block.text, block.tag)) {
+      continue;
+    }
+
+    const prev = result[result.length - 1];
+    if (prev && prev.text === block.text) {
+      continue;
+    }
+
+    // Deduplicate repeated short card titles / carousel items (<= 45 chars) anywhere in the page.
+    if (!block.isCode && !block.isTable && block.text.length <= 45) {
+      if (seenShort.has(block.text)) continue;
+      seenShort.add(block.text);
+    }
+
+    result.push(block);
+  }
+
+  return result;
 }
 
 function isLeafBlock(el: Element): boolean {
@@ -101,6 +167,7 @@ function parseCleanedHtml(
 
   for (const node of nodes) {
     if (!isLeafBlock(node)) continue;
+    if (isInsideNoise(node)) continue;
     const text = extractBlockText(node);
     if (text.length < 2) continue;
 
@@ -108,6 +175,13 @@ function parseCleanedHtml(
     if (!id || !liveIndex.has(id) || usedIds.has(id)) {
       id = matchBlockIdByText(text, liveIndex, usedIds);
     }
+
+    // If matched to a live DOM element that sits inside a noise/widget container, drop it.
+    const liveEntry = id ? liveIndex.get(id) : undefined;
+    if (liveEntry && isInsideNoise(liveEntry.el)) {
+      continue;
+    }
+
     if (!id) {
       fallbackCounter += 1;
       id = `clean-${fallbackCounter}`;
@@ -123,7 +197,7 @@ function parseCleanedHtml(
     });
   }
 
-  return blocks;
+  return deduplicateAndFilterBlocks(blocks);
 }
 
 function fallbackExtractFromLiveDom(
@@ -141,7 +215,7 @@ function fallbackExtractFromLiveDom(
       isTable: el.tagName === 'TABLE' ? true : undefined,
     });
   }
-  return blocks;
+  return deduplicateAndFilterBlocks(blocks);
 }
 
 /**

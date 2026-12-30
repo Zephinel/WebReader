@@ -43,4 +43,41 @@ describe('dom-extractor', () => {
     );
     expect(anchored.length).toBeGreaterThanOrEqual(2);
   });
+
+  it('strips encyclopedia UI labels, video durations, carousel widgets, and duplicate short cards', () => {
+    document.title = '机动战士高达';
+    document.body.innerHTML = `
+      <main>
+        <h1>机动战士高达</h1>
+        <p>中文</p>
+        <p>展开5个同名词条</p>
+        <div class="miaodong-video-carousel">
+          <p>秒懂TA</p>
+          <p>机器人动画的终极祖师爷！47年前的高达凭什么改变世界？</p>
+          <p>01:12</p>
+        </div>
+        <p>07:04</p>
+        <p>衍生与跨媒体内容</p>
+        <p>《机动战士高达基连的野望》高达战略游戏天花板!?</p>
+        <p>《机动战士高达基连的野望》高达战略游戏天花板!?</p>
+        <p>《机动战士高达》（日语：機動戦士ガンダム）是日升工作室制作的原创科幻电视动画系列，原作矢立肇、富野由悠季，首作于1979年4月7日至1980年1月26日在名古屋电视台播出，全43话。</p>
+        <p>故事设定于宇宙世纪0079年，吉翁公国向地球联邦发动独立战争，少年阿姆罗·雷在殖民地遇袭时意外驾驶联邦新型机甲RX-78-2高达，与战舰白色基地的同伴一同辗转战场。</p>
+      </main>
+    `;
+
+    const result = extractReadableDocument(document, 'https://baike.baidu.com/item/gundam');
+    const texts = result.blocks.map((b) => b.text);
+
+    expect(texts).not.toContain('中文');
+    expect(texts).not.toContain('展开5个同名词条');
+    expect(texts).not.toContain('秒懂TA');
+    expect(texts).not.toContain('01:12');
+    expect(texts).not.toContain('07:04');
+    expect(texts).not.toContain('衍生与跨媒体内容');
+    expect(
+      texts.filter((t) => t.includes('基连的野望')).length,
+    ).toBeLessThanOrEqual(1);
+    expect(texts.some((t) => t.includes('日升工作室制作'))).toBe(true);
+    expect(texts.some((t) => t.includes('宇宙世纪0079年'))).toBe(true);
+  });
 });
