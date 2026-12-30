@@ -94,4 +94,33 @@ describe('dom-extractor', () => {
     expect(texts.some((t) => t.includes('日升工作室制作'))).toBe(true);
     expect(texts.some((t) => t.includes('宇宙世纪0079年'))).toBe(true);
   });
+
+  it('anchors div[data-tag="paragraph"] blocks with inline links to the live DOM and strips starMap carousels', () => {
+    document.title = '机动战士高达';
+    document.body.innerHTML = `
+      <div class="mainContent_abc">
+        <div class="starMapList_xyz">
+          <div data-tag="paragraph">阿姆罗·雷是《机动战士高达》中的主角卡片文本</div>
+        </div>
+        <div class="J-lemma-content">
+          <h2>高达之父</h2>
+          <div data-tag="paragraph"><a href="/item/tomino">富野由悠季</a>（1941年11月5日—），日本的<a href="/item/dir">动画导演</a>、作词家、小说家。</div>
+          <div data-tag="paragraph">从参与日本最早的电视动画《铁臂阿童木》的制作开始至今，是日本动画界资历最长的人物之一。</div>
+        </div>
+      </div>
+    `;
+
+    const result = extractReadableDocument(document, 'https://baike.baidu.com/item/gundam');
+    const texts = result.blocks.map((b) => b.text);
+    expect(texts.some((t) => t.includes('阿姆罗·雷是《机动战士高达》中的主角卡片文本'))).toBe(false);
+    expect(texts).toContain('高达之父');
+    const tominoBlock = result.blocks.find((b) => tIncludes(b.text, '富野由悠季'));
+    expect(tominoBlock).toBeDefined();
+    // Matched back to the live DOM element so highlighting & auto-scroll work.
+    expect(document.querySelector(`[${BLOCK_ATTR}="${tominoBlock!.id}"]`)).not.toBeNull();
+  });
 });
+
+function tIncludes(haystack: string, needle: string): boolean {
+  return haystack.includes(needle);
+}

@@ -3,7 +3,8 @@ import type { ReadableBlock, ReadableDocument } from '../shared/types';
 
 export const BLOCK_ATTR = 'data-webreader-block';
 
-const BLOCK_SELECTOR = 'h1, h2, h3, h4, h5, h6, p, li, blockquote, pre, table';
+const LIVE_BLOCK_SELECTOR =
+  'h1, h2, h3, h4, h5, h6, p, li, blockquote, pre, table, div[data-tag="paragraph"], div[role="paragraph"], div[data-testid^="paragraph"]';
 const NOISE_TAGS = new Set(['NAV', 'HEADER', 'FOOTER', 'ASIDE', 'SCRIPT', 'STYLE', 'NOSCRIPT']);
 
 // Pure video durations (01:12, 01:07:04), bare numbers/counters, or common page widget labels
@@ -15,10 +16,25 @@ const AUTHOR_BADGE_RE = /(自媒体人|专栏作家|漫评人|影评人|认证�
 const UI_BOILERPLATE_RE =
   /^(中文|英文|English|简体中文|繁體中文|收起|展开|查看更多|查看全部|展开\d+个.*|订阅更新|播报|编辑|讨论|上传视频|分享|分享你的世界.*|点赞|收藏|转发|评论|登录|注册|关注|举报|返回顶部|秒懂TA|秒懂百科|相关星图|词条统计|作品与内容|创作与版权|衍生与跨媒体内容|角色与机体)$/i;
 const WIDGET_CLASS_RE =
-  /(carousel|swiper|slider|video-?card|miaodong|second-?know|lemma-?nav|catalog|breadcrumb|toolbar|share-?bar|recommend|related|ad-?banner|promo|side-?content|side-?bar|sidebar|right-?col|tashuo|summary-?pic|album-?wrap|lemma-?summary-?pic)/i;
+  /(carousel|swiper|slider|video-?card|miaodong|second-?know|lemma-?nav|catalog|breadcrumb|toolbar|share-?bar|recommend|related|ad-?banner|promo|side-?content|side-?bar|sidebar|right-?col|tashuo|summary-?pic|album-?wrap|lemma-?summary-?pic|star-?map)/i;
 
 function normalizeText(raw: string): string {
-  return raw.replace(/\s+/g, ' ').trim();
+  return raw
+    .replace(/\s+/g, ' ')
+    // Collapse spurious spaces inserted around inline links between CJK chars/punctuation.
+    .replace(
+      /([\u4e00-\u9fff\u3000-\u303f\uff00-\uffef])\s+([\u4e00-\u9fff\u3000-\u303f\uff00-\uffef])/g,
+      '$1$2',
+    )
+    .replace(
+      /([\u4e00-\u9fff\u3000-\u303f\uff00-\uffef])\s+([\u4e00-\u9fff\u3000-\u303f\uff00-\uffef])/g,
+      '$1$2',
+    )
+    .trim();
+}
+
+function compactMatchKey(text: string): string {
+  return text.replace(/\s+/g, '');
 }
 
 function extractBlockText(el: Element): string {
@@ -123,16 +139,18 @@ function deduplicateAndFilterBlocks(blocks: ReadableBlock[]): ReadableBlock[] {
 function isLeafBlock(el: Element): boolean {
   if (el.tagName === 'PRE' || el.tagName === 'TABLE') return true;
   if (el.closest('table')) return false;
-  return !el.querySelector('p, blockquote, pre, table, h1, h2, h3, h4, h5, h6');
+  return !el.querySelector(
+    'p, blockquote, pre, table, h1, h2, h3, h4, h5, h6, div[data-tag="paragraph"], div[role="paragraph"], div[data-testid^="paragraph"]',
+  );
 }
 
 /**
  * Stamps readable block elements on the live DOM with stable `data-webreader-block`
- * IDs so extracted paragraphs can be highlighted and clicked in-page.
+ * IDs so extracted paragraphs can be highlighted, clicked, and auto-scrolled in-page.
  */
-export function tagLiveBlocks(doc: Document): Map<string, { el: Element; text: string }> {
-  const index = new Map<string, { el: Element; text: string }>();
-  const candidates = Array.from(doc.querySelectorAll(BLOCK_SELECTOR));
+export function tagLiveBlocks(doc: Document): Map<string, { el: Element; text: string; key: string }> {
+  const index = new Map<string, { el: Element; text: string; key: string }>();
+  const candidates = Array.from(doc.querySelectorAll(LIVE_BLOCK_SELECTOR));
   let counter = 0;
 
   for (const el of candidates) {
@@ -146,7 +164,7 @@ export function tagLiveBlocks(doc: Document): Map<string, { el: Element; text: s
       id = `b-${counter}`;
       el.setAttribute(BLOCK_ATTR, id);
     }
-    index.set(id, { el, text });
+    index.set(id, { el, text, key: compactMatchKey(text) });
   }
 
   return index;
@@ -154,13 +172,18 @@ export function tagLiveBlocks(doc: Document): Map<string, { el: Element; text: s
 
 function matchBlockIdByText(
   text: string,
-  liveIndex: Map<string, { el: Element; text: string }>,
+  liveIndex: Map<string, { el: Element; text: string; key: string }>,
   usedIds: Set<string>,
 ): string | null {
-  const needle = text.slice(0, 60);
+  const key = compactMatchKey(text);
+  const needle = key.slice(0, 48);
   for (const [id, entry] of liveIndex.entries()) {
     if (usedIds.has(id)) continue;
-    if (entry.text === text || (needle.length >= 12 && entry.text.includes(needle))) {
+    if (
+      entry.key === key ||
+      (needle.length >= 10 && entry.key.includes(needle)) ||
+      (entry.key.length >= 10 && key.includes(entry.key.slice(0, 48)))
+    ) {
       return id;
     }
   }
@@ -170,12 +193,12 @@ function matchBlockIdByText(
 function parseCleanedHtml(
   html: string,
   doc: Document,
-  liveIndex: Map<string, { el: Element; text: string }>,
+  liveIndex: Map<string, { el: Element; text: string; key: string }>,
 ): ReadableBlock[] {
   const template = doc.createElement('template');
   template.innerHTML = html;
   const root = template.content;
-  const nodes = Array.from(root.querySelectorAll(BLOCK_SELECTOR));
+  const nodes = Array.from(root.querySelectorAll(LIVE_BLOCK_SELECTOR));
 
   const blocks: ReadableBlock[] = [];
   const usedIds = new Set<string>();
@@ -218,7 +241,7 @@ function parseCleanedHtml(
 }
 
 function fallbackExtractFromLiveDom(
-  liveIndex: Map<string, { el: Element; text: string }>,
+  liveIndex: Map<string, { el: Element; text: string; key: string }>,
 ): ReadableBlock[] {
   const blocks: ReadableBlock[] = [];
   const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 0;
@@ -236,9 +259,17 @@ function fallbackExtractFromLiveDom(
   return deduplicateAndFilterBlocks(blocks);
 }
 
+function sumBlocksTextLength(blocks: ReadableBlock[]): number {
+  let total = 0;
+  for (const b of blocks) total += b.text.length;
+  return total;
+}
+
 /**
  * Layer 1 local heuristic extraction using Defuddle (D-3).
- * Preserves live DOM block anchors for paragraph highlighting and click-to-jump.
+ * Preserves live DOM block anchors for paragraph highlighting, click-to-jump, and auto-scroll.
+ * Recovers full body content when Defuddle's trailing-non-content pattern falsely truncates
+ * multi-section encyclopedias or long pages with mid-page widgets.
  */
 export function extractReadableDocument(
   doc: Document,
@@ -257,6 +288,28 @@ export function extractReadableDocument(
     if (parsed.author) byline = normalizeText(parsed.author);
     if (parsed.content) {
       blocks = parseCleanedHtml(parsed.content, doc, liveIndex);
+    }
+
+    // If Defuddle's trailing-non-content heuristic truncated the main article body (common on
+    // encyclopedias/wikis with mid-page TOC/stat widgets like Baidu Baike), retry without
+    // content-pattern truncation and adopt the richer extraction.
+    const defaultTextLen = sumBlocksTextLength(blocks);
+    const liveBodyTextLen = (doc.body?.textContent ?? '').replace(/\s+/g, '').length;
+    if (liveBodyTextLen > 3_000 && defaultTextLen < liveBodyTextLen * 0.45) {
+      const retryCloned = doc.cloneNode(true) as Document;
+      const retryParsed = new Defuddle(retryCloned, {
+        url,
+        removeContentPatterns: false,
+      }).parse();
+      if (retryParsed.content) {
+        const retryBlocks = parseCleanedHtml(retryParsed.content, doc, liveIndex);
+        if (
+          sumBlocksTextLength(retryBlocks) > defaultTextLen * 1.5 &&
+          retryBlocks.length > blocks.length
+        ) {
+          blocks = retryBlocks;
+        }
+      }
     }
   } catch {
     // Fall back to semantic live-DOM extraction if Defuddle fails on a non-standard DOM.

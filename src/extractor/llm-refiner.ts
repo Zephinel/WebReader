@@ -755,33 +755,62 @@ export async function refineDocumentBlocks(
       warmup.destroy?.();
     }
   } else {
-    let offset = 0;
-    for (let i = 0; i < batches.length; i += 1) {
-      if (options.signal?.aborted) {
-        throw new DOMException('Aborted', 'AbortError');
-      }
-      const batch = batches[i]!;
-      options.onProgress?.({
-        completedBatches: i,
-        totalBatches: batches.length,
-        fraction: Math.max(0.05, i / batches.length),
-        stageLabel: `正在用 AI 精筛正文 (${i + 1}/${batches.length})…`,
-      });
-
-      const userPrompt = buildUserPrompt(doc, batch, offset);
-      const raw = await promptOpenAiCompatible(
-        config,
-        systemPrompt,
-        userPrompt,
-        doFetch,
-        options.signal,
-      );
-      const decisions = parseRefinementResponse(raw, batch, config.rewriteComplexBlocks);
-      for (const item of decisions) {
-        refinements[item.blockId] = item;
-      }
-      offset += batch.length;
+    // Run multi-batch cloud/Ollama refinement with bounded concurrency (up to 3 in-flight)
+    // so long encyclopedias/articles refine ~3x faster while respecting rate limits.
+    const batchOffsets: number[] = [];
+    let acc = 0;
+    for (const batch of batches) {
+      batchOffsets.push(acc);
+      acc += batch.length;
     }
+
+    const concurrency = Math.min(3, batches.length);
+    let nextIndex = 0;
+    let completed = 0;
+
+    options.onProgress?.({
+      completedBatches: 0,
+      totalBatches: batches.length,
+      fraction: 0.05,
+      stageLabel: `正在用 AI 精筛正文 (1/${batches.length})…`,
+    });
+
+    const worker = async () => {
+      while (true) {
+        if (options.signal?.aborted) {
+          throw new DOMException('Aborted', 'AbortError');
+        }
+        const i = nextIndex;
+        nextIndex += 1;
+        if (i >= batches.length) return;
+
+        const batch = batches[i]!;
+        const userPrompt = buildUserPrompt(doc, batch, batchOffsets[i] ?? 0);
+        const raw = await promptOpenAiCompatible(
+          config,
+          systemPrompt,
+          userPrompt,
+          doFetch,
+          options.signal,
+        );
+        const decisions = parseRefinementResponse(raw, batch, config.rewriteComplexBlocks);
+        for (const item of decisions) {
+          refinements[item.blockId] = item;
+        }
+        completed += 1;
+        options.onProgress?.({
+          completedBatches: completed,
+          totalBatches: batches.length,
+          fraction: Math.max(0.08, completed / batches.length),
+          stageLabel:
+            completed < batches.length
+              ? `正在用 AI 精筛正文 (${completed}/${batches.length})…`
+              : `AI 精筛完成 (${batches.length}/${batches.length})`,
+        });
+      }
+    };
+
+    await Promise.all(Array.from({ length: concurrency }, () => worker()));
   }
 
   options.onProgress?.({
