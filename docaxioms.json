@@ -17,6 +17,13 @@
   ],
   "reachable": "(^|/)docs/",
   "codeExtensions": [],
+  "commands": [
+    {
+      "prefix": "npm run",
+      "jsonFile": "package.json",
+      "key": "scripts"
+    }
+  ],
   "pathPrefixes": [
     "docs/"
   ],

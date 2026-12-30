@@ -2,6 +2,9 @@
   "name": "webreader",
   "version": "0.1.0",
   "private": true,
+  "scripts": {
+    "check": "docaxioms check"
+  },
   "devDependencies": {
     "docaxioms": "^0.1.0-alpha.7"
   }

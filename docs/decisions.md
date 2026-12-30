@@ -6,3 +6,4 @@ By says who decided. An empty cell or `owner`, in any letter case, is the owner.
 
 | Id | What was asked | What was decided | Status | Landing | By |
 |---|---|---|---|---|---|
+| D-1 | Which docaxioms autonomy mode should this project use? | Use `balanced` mode: the owner decides architecture; the agent decides conventions and asks before major choices. | active | [Working mode](governance.md#working-mode) | owner |

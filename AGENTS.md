@@ -20,5 +20,5 @@ Open the part of [`docaxioms/GUIDE.md`](docaxioms/GUIDE.md) that the task reache
 - Changing `docaxioms.json`, or reading what one of its keys asks of a document: [The profile](docaxioms/GUIDE.md#the-profile).
 
 Keep this file short, because it is a routing map, not a manual. Link a document here, and do not import it with `@`.
-Before you finish a change, before a documentation commit, and before a push, run `npx --no-install docaxioms check`.
+Before you finish a change, before a documentation commit, and before a push, run `npm run check` (`npx --no-install docaxioms check`).
 To check the facts in current descriptions from time to time, run `npx --no-install docaxioms garden` and follow [`docaxioms/GARDEN.md`](docaxioms/GARDEN.md).
