@@ -8,7 +8,7 @@ Phase 4 opt-in Cloud TTS (`D-10`), cross-platform Windows/Linux Sidecar support 
 
 ## Next
 
-Confirm the open `D-10` SiliconFlow preset note (`fnlp/MOSS-TTSD-v0.5` vs `IndexTTS-2`) and choose the next post-MVP feature or release milestone.
+Choose the next post-MVP feature or release milestone (e.g., extension icons, keyboard shortcuts, selection reading, or remote repository/CI setup).
 
 ## Not verified
 

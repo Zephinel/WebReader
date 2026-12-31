@@ -139,3 +139,7 @@ Garden: 5 K3 descriptions and the stage card; 5 findings (plus 1 D-10 SiliconFlo
 4. Kept `D-10` untouched during gardening per `docaxioms/GARDEN.md` rather than silently rewriting an active owner decision to match `fnlp/MOSS-TTSD-v0.5`.
 5. checks loosened or changed, for line 5 of the acceptance sheet (what waits for the owner, and what the agent records; no base profile was compared with): none
 6. Confirm whether to record an owner decision updating `D-10`'s SiliconFlow preset list from `IndexTTS-2` to `fnlp/MOSS-TTSD-v0.5` (default: record the update in `docs/decisions.md` since `docs.siliconflow.com` officially documents `fnlp/MOSS-TTSD-v0.5`, or restore `IndexTTS-2` if preferred).
+
+## 2026-12-31 — Recorded D-13 aligning SiliconFlow presets with official docs
+
+Owner confirmed following SiliconFlow's official TTS documentation (`FunAudioLLM/CosyVoice2-0.5B`, `fishaudio/fish-speech-1.5`, `fnlp/MOSS-TTSD-v0.5`). Recorded decision D-13 in `docs/decisions.md` (partly superseding D-10), updated `docs/architecture.md#tts-provider-architecture` and `CURRENT.md`. Ran `scan_wording.py` (0 findings on `docs`) and `npm run check` (exited 0); no code changed and `origin/main` comparisons were not run.
