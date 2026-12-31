@@ -658,23 +658,33 @@ export function App() {
   return (
     <div class="relative flex h-screen flex-col bg-zinc-950 text-zinc-100">
       <header class="flex items-center justify-between border-b border-zinc-800 px-4 py-3">
-        <div class="min-w-0 flex-1 pr-2">
-          <h1 class="text-sm font-semibold tracking-tight text-white">WebReader</h1>
-          <div class="mt-0.5 flex items-center gap-1.5 text-[11px] text-zinc-400">
-            <span
-              class={[
-                'h-1.5 w-1.5 shrink-0 rounded-full',
-                {
-                  'bg-emerald-400': snapshot().status === 'playing',
-                  'animate-pulse bg-amber-400':
-                    snapshot().status === 'loading' || snapshot().status === 'extracting',
-                  'bg-red-400': snapshot().status === 'error',
-                  'bg-zinc-600':
-                    snapshot().status === 'idle' || snapshot().status === 'paused',
-                },
-              ]}
-            />
-            <span class="truncate">{activeEngineLabel()}</span>
+        <div class="flex min-w-0 flex-1 items-center gap-2.5 pr-2">
+          <img
+            src="/icon/128.png"
+            alt=""
+            width="36"
+            height="36"
+            draggable={false}
+            class="h-9 w-9 shrink-0 select-none"
+          />
+          <div class="min-w-0 flex-1">
+            <h1 class="text-sm font-semibold leading-tight tracking-tight text-white">WebReader</h1>
+            <div class="mt-0.5 flex items-center gap-1.5 text-[11px] text-zinc-400">
+              <span
+                class={[
+                  'h-1.5 w-1.5 shrink-0 rounded-full',
+                  {
+                    'bg-emerald-400': snapshot().status === 'playing',
+                    'animate-pulse bg-amber-400':
+                      snapshot().status === 'loading' || snapshot().status === 'extracting',
+                    'bg-red-400': snapshot().status === 'error',
+                    'bg-zinc-600':
+                      snapshot().status === 'idle' || snapshot().status === 'paused',
+                  },
+                ]}
+              />
+              <span class="truncate">{activeEngineLabel()}</span>
+            </div>
           </div>
         </div>
         <div class="flex rounded-lg bg-zinc-900 p-0.5 text-xs">
