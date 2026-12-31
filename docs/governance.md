@@ -8,6 +8,10 @@ This project uses `balanced` mode (D-1). The owner decides architecture, product
 {"set":"autonomy","now":"balanced"}
 ```
 
+## Compatibility policy
+
+During active development, do not add backward-compatibility shims or automatic storage/config migrations for superseded schemas, model IDs, or presets (D-12). Keep stored formats and code clean until a public release requires migration support.
+
 ## Protecting the axioms
 
 The pinned rules live in [`docaxioms/`](../docaxioms/AXIOMS.lock.md) and their SHA-256 hashes are recorded in [`docaxioms.json`](../docaxioms.json).

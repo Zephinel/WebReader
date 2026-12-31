@@ -122,3 +122,7 @@ Ran two independent read-only `/plain-wording` subagent reviews on `feat/cloud-t
 4. Set `"caseSensitive": true` on `"Sidecar"` in `plain-wording.json` so internal `'sidecar'` routing enum literals do not trigger false positives when running `scan_wording.py` directly on TypeScript sources.
 5. checks loosened or changed, for line 5 of the acceptance sheet (what waits for the owner, and what the agent records; no base profile was compared with): none
 6. Confirm the final extension build in Chrome/Edge and approve merging `feat/cloud-tts` into `main` (default: verify in browser, then merge into `main`).
+
+## 2026-12-31 — Recorded development compatibility policy (D-12)
+
+Recorded owner decision D-12 (no backward-compatibility shims or automatic migrations for old settings/model IDs during active development) in `docs/governance.md#compatibility-policy` and `docs/decisions.md`. Ran `scan_wording.py` (0 findings on `docs`) and `npm run check` (exited 0); no code tests needed re-running because only documentation changed, and `origin/main` base comparisons were not run (no remote yet).
