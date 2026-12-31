@@ -1,3 +1,4 @@
+import { trimTrailingPunctuation } from '../shared/state-transitions';
 import type { SidecarConfig, SpeechChunk } from '../shared/types';
 import type { AudioPayload, SynthesizeOptions, TtsProvider } from './provider';
 
@@ -11,6 +12,10 @@ export interface SidecarHealthResult {
   latencyMs: number;
 }
 
+/**
+ * Probes the configured OpenAI-compatible local Sidecar `/models` endpoint with a 1.5 s timeout.
+ * Treats HTTP 2xx and HTTP 404 as reachable because lightweight `/audio/speech` servers often omit `/models`.
+ */
 export async function testSidecarConnection(
   config: SidecarConfig,
   fetchImpl: typeof fetch = (...args) => globalThis.fetch(...args),
@@ -19,7 +24,8 @@ export async function testSidecarConnection(
   if (!baseUrl) {
     return {
       ok: false,
-      message: '请输入 Sidecar Base URL（macOS 默认 http://127.0.0.1:8000/v1，Windows 默认 http://127.0.0.1:8880/v1）',
+      message:
+        '请填写本机加速接口地址（macOS 默认 http://127.0.0.1:8000/v1，Windows 默认 http://127.0.0.1:8880/v1）',
       latencyMs: 0,
     };
   }
@@ -53,15 +59,15 @@ export async function testSidecarConnection(
 
     return {
       ok: false,
-      message: `服务返回 HTTP ${res.status}，请检查端点或 API Key`,
+      message: `本机服务返回 HTTP ${res.status}，请检查接口地址或 API Key`,
       latencyMs,
     };
   } catch (err) {
     const latencyMs = Date.now() - startedAt;
-    const reason = err instanceof Error ? err.message : String(err);
+    const reason = trimTrailingPunctuation(err instanceof Error ? err.message : String(err));
     return {
       ok: false,
-      message: `无法连接到 ${baseUrl}（${reason}）`,
+      message: `无法连接 ${baseUrl}（${reason || '网络不可达'}）`,
       latencyMs,
     };
   } finally {
@@ -76,7 +82,7 @@ export async function testSidecarConnection(
  */
 export class OpenAiSidecarProvider implements TtsProvider {
   readonly id = 'sidecar' as const;
-  readonly label = 'Local Sidecar (OpenAI API)';
+  readonly label = '本机加速';
   readonly mode = 'audio' as const;
 
   private getConfig: () => SidecarConfig;
@@ -115,7 +121,7 @@ export class OpenAiSidecarProvider implements TtsProvider {
     const config = this.getConfig();
     const baseUrl = normalizeBaseUrl(config.baseUrl);
     if (!baseUrl) {
-      throw new Error('Sidecar baseUrl is empty.');
+      throw new Error('请先填写本机加速接口地址');
     }
 
     const headers: Record<string, string> = {
@@ -165,12 +171,12 @@ export class OpenAiSidecarProvider implements TtsProvider {
     if (!res.ok) {
       this.lastHealthy = false;
       this.lastHealthyAt = Date.now();
-      throw new Error(`Sidecar /audio/speech failed with HTTP ${res.status}`);
+      throw new Error(`本机加速请求失败，HTTP ${res.status}`);
     }
 
     const buffer = await res.arrayBuffer();
     if (buffer.byteLength === 0) {
-      throw new Error('Sidecar returned empty audio payload.');
+      throw new Error('本机加速返回了空音频');
     }
     const mimeType = res.headers.get('content-type') || 'audio/wav';
     return {

@@ -41,7 +41,7 @@ export type RefinementStatus = 'idle' | 'refining' | 'done' | 'error';
 export interface ActiveNotice {
   kind: NoticeKind;
   text: string;
-  /** Optional 0..1 progress bar for background downloads or AI refinement */
+  /** Optional `[0, 1]` progress bar for background downloads or AI refinement. */
   progress?: number;
   /** Epoch ms when transient notice should auto-dismiss in UI */
   expiresAt?: number;
@@ -134,7 +134,7 @@ export interface LocalModelStatus {
   id: LocalModelId;
   label: string;
   status: ModelCacheStatus;
-  /** 0..1 download/load progress */
+  /** Download or load progress in `[0, 1]`. */
   progress: number;
   /** Bytes currently cached in OPFS / Cache API */
   cachedBytes: number;

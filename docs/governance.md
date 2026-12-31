@@ -2,7 +2,7 @@
 
 ## Working mode
 
-This project uses `balanced` mode (D-1): the owner decides architecture, product intent, data, privacy, releases, licences, irreversible actions, and governance; within an approved direction, coding agents decide local conventions and ask before architectural choices.
+This project uses `balanced` mode (D-1). The owner decides architecture, product intent, data, privacy, releases, licences, irreversible actions, and governance. Within an approved direction, coding agents decide local conventions and ask before architectural choices.
 
 ```docaxioms-allow
 {"set":"autonomy","now":"balanced"}
@@ -23,5 +23,5 @@ What these mechanisms do not hold:
 
 - Git does not preserve the read-only file mode across clones.
 - Local Git hooks can be bypassed with `--no-verify` and must be installed in each clone.
-- Without a configured remote, branch protection, and a code-owner review rule covering `docaxioms/` and `docaxioms.json`, nothing on a single machine stops someone from editing both a pinned file and its hash.
-- `owner` in the `By` column of [`docs/decisions.md`](decisions.md) is a claim, not proof; enforcing review requires git-host review rules.
+- Without a configured remote, branch protection, and a code-owner rule for `docaxioms/` and `docaxioms.json`, a single machine cannot stop edits to both files.
+- `owner` in the `By` column of [`docs/decisions.md`](decisions.md) is a claim, not proof. Enforcing review requires git-host review rules.

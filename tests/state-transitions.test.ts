@@ -47,7 +47,7 @@ describe('state-transitions', () => {
         activeEngine: 'web-speech',
         activeBackend: null,
         status: 'playing',
-        noticeMessage: '正在后台准备 Kokoro-82M-v1.1-zh 端侧中英，先用系统 Web Speech 朗读，完成后自动切换。',
+        noticeMessage: '正在后台准备 离线双语 (Kokoro)，先用系统语音朗读，完成后自动切换',
       },
       t0,
     );
@@ -82,7 +82,7 @@ describe('state-transitions', () => {
     );
     expect(snap.activeEngine).toBe('kokoro');
     expect(snap.notice?.kind).toBe('success');
-    expect(snap.notice?.text).toContain('已切换至 端侧双语 (Kokoro)');
+    expect(snap.notice?.text).toContain('已切换至 离线双语 (Kokoro)');
     expect(snap.notice?.expiresAt).toBeGreaterThan(t0 + 1500);
 
     // Step 5: After expiry, subsequent chunks have no notice at all (never stuck!).
@@ -121,6 +121,6 @@ describe('state-transitions', () => {
       status: 'loading',
       noticeMessage: null,
     });
-    expect(formatEngineStatusLine(fixedLoading)).toBe('端侧中文 (WASM) · 合成中…');
+    expect(formatEngineStatusLine(fixedLoading)).toBe('离线中文 (WASM) · 合成中…');
   });
 });

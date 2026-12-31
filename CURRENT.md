@@ -4,13 +4,13 @@ This card says what is active, what is next and what is not verified. The [log](
 
 ## Active
 
-Phase 4 opt-in Cloud TTS integration (`D-10`, all 5 cloud providers verified against live official docs) and cross-platform Windows / Linux local Sidecar support (`D-11`) are implemented and built on branch `feat/cloud-tts`.
+Phase 4 opt-in Cloud TTS (`D-10`), cross-platform Windows/Linux Sidecar support (`D-11`), and `/plain-wording` copy/doc unification with automated wording guardrails are built on `feat/cloud-tts`.
 
 ## Next
 
-Owner reloads `.output/chrome-mv3/` in Chrome (on macOS or Windows/Edge), tests the updated Cloud TTS providers and cross-platform **本机加速** Sidecar presets, and confirms merging `feat/cloud-tts` into `main`.
+Owner reloads `.output/chrome-mv3/` in Chrome or Edge, spot-checks the unified UI labels, Cloud TTS providers, and **本机加速** presets, then confirms merging `feat/cloud-tts` into `main`.
 
 ## Not verified
 
-- Verified: `npm run test` (9 files / 36 tests), `npm run typecheck`, `npm run build`, and `npm run check`; plus owner live test of DashScope `qwen3-tts-flash` in Chrome.
-- Not run: live Chrome playback against SiliconFlow, DeepInfra, Fish Audio, and StepFun API keys (requires interactive credentials), live Windows Chrome/Edge + `Kokoro-FastAPI` execution, `.github/workflows/docaxioms.yml`, and `origin/main` base comparisons (no remote configured yet).
+- Verified: `npm run test`, `npm run typecheck`, `npm run build`, `npm run check`, `plain-wording` scanner, and owner live test of DashScope `qwen3-tts-flash`.
+- Not run: live Chrome tests for SiliconFlow, DeepInfra, Fish Audio, and StepFun API keys (require credentials). Live Windows Chrome/Edge + `Kokoro-FastAPI`, `.github/workflows/docaxioms.yml`, and `origin/main` comparisons were not run.

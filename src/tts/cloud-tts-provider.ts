@@ -80,11 +80,13 @@ function resolveDashScopeTtsUrl(rawBaseUrl: string, model: string): string {
 
 /**
  * Opt-in Cloud TTS provider supporting three HTTPS wire protocols behind one `TtsProvider` (D-10):
- * - `openai-speech`: SiliconFlow, DeepInfra, StepFun, and custom `/v1/audio/speech` gateways
- * - `dashscope-multimodal`: Alibaba Cloud Model Studio (`qwen-audio-4-tts`, `qwen3-tts-flash`)
- * - `fish-tts`: Fish Audio (`s3-pro`, `s2-pro` via `POST /v1/tts` with `model` header)
+ * - `openai-speech`: SiliconFlow, DeepInfra, StepFun, and custom `/v1/audio/speech` gateways.
+ * - `dashscope-multimodal`: Alibaba Cloud Model Studio (`qwen3-tts-flash` via
+ *   `multimodal-generation/generation`, and `qwen-audio-*` via `audio/tts/SpeechSynthesizer`).
+ * - `fish-tts`: Fish Audio (`s3-pro`, `s3-pro-free`, `s2.1-pro`, `s2-pro` via `POST /v1/tts`).
  *
- * Excluded from `auto` routing so page text never leaves the device unless explicitly selected.
+ * Excluded from `auto` routing so page text stays on-device unless explicitly selected.
+ * Throws an `Error` if required credentials/settings are missing or the remote request fails.
  */
 export class CloudTtsProvider implements TtsProvider {
   readonly id = 'cloud-tts' as const;
@@ -180,7 +182,7 @@ export class CloudTtsProvider implements TtsProvider {
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
       throw new Error(
-        `云端 TTS 请求失败 (HTTP ${res.status}${errText ? `: ${errText.slice(0, 260)}` : ''})`,
+        `云端 TTS 请求失败，HTTP ${res.status}${errText ? `：${errText.slice(0, 260)}` : ''}`,
       );
     }
 
@@ -240,9 +242,9 @@ export class CloudTtsProvider implements TtsProvider {
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
       const regionHint =
-        res.status === 401 ? '（百炼国内北京区与新加坡国际区 API Key 不通用）' : '';
+        res.status === 401 ? '（北京区与新加坡区 API Key 不通用）' : '';
       throw new Error(
-        `阿里云百炼 TTS 请求失败 (HTTP ${res.status}${regionHint}${errText ? `: ${errText.slice(0, 260)}` : ''})`,
+        `阿里云百炼请求失败，HTTP ${res.status}${regionHint}${errText ? `：${errText.slice(0, 260)}` : ''}`,
       );
     }
 
@@ -338,7 +340,7 @@ export class CloudTtsProvider implements TtsProvider {
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
       throw new Error(
-        `Fish Audio 请求失败 (HTTP ${res.status}${errText ? `: ${errText.slice(0, 260)}` : ''})`,
+        `Fish Audio 请求失败，HTTP ${res.status}${errText ? `：${errText.slice(0, 260)}` : ''}`,
       );
     }
 
@@ -371,7 +373,7 @@ export async function testCloudTtsConnection(
   };
 
   if (!effectiveConfig.baseUrl) {
-    return { ok: false, message: '请先填写接口 URL', latencyMs: 0 };
+    return { ok: false, message: '请先填写接口地址', latencyMs: 0 };
   }
   if (!effectiveConfig.model.trim()) {
     return { ok: false, message: '请先选择或填写模型名称', latencyMs: 0 };

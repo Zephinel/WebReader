@@ -90,8 +90,8 @@ async function detectWebGpuAvailable(): Promise<boolean> {
  * Browser on-device mixed Chinese-English TTS powered by `@uzen/kokoro-js`
  * (`onnx-community/Kokoro-82M-v1.1-zh-ONNX`, WebGPU FP32 with WASM Q8 fallback) (D-4).
  *
- * - Uses `fp32` on WebGPU (recommended by `@uzen/kokoro-js`; avoids WebGPU `fp16` iSTFT
- *   `atan2` underflow into `NaN`/silence).
+ * - Uses `fp32` on WebGPU (recommended by `@uzen/kokoro-js`). This avoids WebGPU `fp16` iSTFT
+ *   `atan2` underflow into `NaN`/silence.
  * - Automatically validates PCM output and falls back to `wasm` (`q8`) if a GPU driver
  *   produces `NaN` or silent waveforms.
  * - ONNX Runtime WASM binaries are loaded from local extension assets (`/ort/`) to
@@ -99,7 +99,7 @@ async function detectWebGpuAvailable(): Promise<boolean> {
  */
 export class KokoroBrowserProvider implements TtsProvider {
   readonly id = 'kokoro' as const;
-  readonly label = 'Kokoro-82M-v1.1-zh 端侧中英';
+  readonly label = '离线双语 (Kokoro)';
   readonly mode = 'audio' as const;
 
   private getConfig: () => LocalModelsConfig;
@@ -317,7 +317,7 @@ export class KokoroBrowserProvider implements TtsProvider {
 
       throw lastError instanceof Error
         ? lastError
-        : new Error('Kokoro-82M-v1.1-zh 初始化失败。');
+        : new Error('Kokoro 初始化失败');
     })().finally(() => {
       this.loadPromise = null;
     });

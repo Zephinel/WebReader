@@ -269,7 +269,7 @@ export function App() {
       if (cfg.provider === 'openai-compatible') {
         const granted = await ensureRemoteOriginPermission(cfg.baseUrl);
         if (!granted) {
-          setLlmTest({ ok: false, message: '未授予该远程域名的网络访问权限。', latencyMs: 0 });
+          setLlmTest({ ok: false, message: '未授予该域名的访问权限，请允许后重试', latencyMs: 0 });
           return;
         }
       }
@@ -575,10 +575,10 @@ export function App() {
 
     const label =
       modelId === 'all'
-        ? '全部端侧离线模型'
+        ? '全部离线模型'
         : modelId === 'mili-tts'
-          ? 'mili-tts 离线模型'
-          : 'Kokoro 离线模型';
+          ? '离线中文模型 (mili-tts)'
+          : '离线双语模型 (Kokoro)';
     const text = `已删除 ${label}${prevBytes > 0 ? `（释放 ${formatBytes(prevBytes)}）` : ''}`;
     setSnapshot((prev) => ({
       ...prev,
@@ -1021,7 +1021,7 @@ export function App() {
               </Show>
             </div>
 
-            {/* 端侧中文极速 mili-tts */}
+            {/* 离线中文 mili-tts */}
             <div
               class={[
                 'rounded-xl border p-3 transition',
@@ -1038,7 +1038,7 @@ export function App() {
                   onClick={() => selectRoutingMode('mili-tts')}
                   class="flex-1 text-left"
                 >
-                  <div class="font-medium text-zinc-100">浏览器离线 · 中文极速</div>
+                  <div class="font-medium text-zinc-100">离线中文</div>
                   <p class="mt-0.5 text-[11px] text-zinc-400">mili-tts · 约 7 MB · 秒开流畅</p>
                 </button>
                 <Show
@@ -1093,7 +1093,7 @@ export function App() {
               </Show>
             </div>
 
-            {/* 端侧中英双语 Kokoro */}
+            {/* 离线双语 Kokoro */}
             <div
               class={[
                 'rounded-xl border p-3 transition',
@@ -1110,9 +1110,9 @@ export function App() {
                   onClick={() => selectRoutingMode('kokoro')}
                   class="flex-1 text-left"
                 >
-                  <div class="font-medium text-zinc-100">浏览器离线 · 中英双语</div>
+                  <div class="font-medium text-zinc-100">离线双语</div>
                   <p class="mt-0.5 text-[11px] text-zinc-400">
-                    Kokoro-82M · 适合中英混排技术文章
+                    Kokoro-82M · 适合中英混排长文
                   </p>
                 </button>
                 <Show
@@ -1477,7 +1477,17 @@ export function App() {
                     >
                       <input
                         type="text"
-                        placeholder="输入百炼/平台音色 ID（如 longanlingxin_v4）"
+                        placeholder={
+                          activeCloudTtsPreset().id.startsWith('dashscope')
+                            ? '输入百炼音色 ID（如 longanlingxin_v4）'
+                            : activeCloudTtsPreset().id === 'stepfun'
+                              ? '输入阶跃星辰音色 ID（如 nuanxinlizi）'
+                              : activeCloudTtsPreset().id === 'siliconflow'
+                                ? '输入硅基流动音色 ID（如 anna 或 speech:...）'
+                                : activeCloudTtsPreset().id === 'deepinfra'
+                                  ? '输入 DeepInfra 音色 ID（如 zf_xiaoxiao / Vivian）'
+                                  : '输入平台音色 ID'
+                        }
                         value={settings().cloudTts.voice}
                         onInput={(e) =>
                           void patchSettings({
@@ -1881,7 +1891,7 @@ export function App() {
                   <div class="space-y-2">
                     <Show when={activeLlmPreset().id === 'custom'}>
                       <label class="block space-y-1">
-                        <span class="text-[11px] text-zinc-400">Base URL</span>
+                        <span class="text-[11px] text-zinc-400">接口地址</span>
                         <input
                           type="text"
                           value={settings().llm.baseUrl}
@@ -2111,7 +2121,7 @@ export function App() {
                       },
                     ]}
                   >
-                    仅系统语音
+                    系统语音
                   </button>
                   <button
                     type="button"
@@ -2150,27 +2160,27 @@ export function App() {
                         onClick={() => void triggerClearCache('all')}
                         class="text-[11px] text-red-400 hover:text-red-300"
                       >
-                        清空全部 ({formatBytes(totalCachedBytes())})
+                        删除全部 ({formatBytes(totalCachedBytes())})
                       </button>
                     </Show>
                   </div>
 
                   <div class="flex items-center justify-between text-[11px] text-zinc-400">
-                    <span>mili-tts：{formatBytes(miliStatus().cachedBytes)}</span>
+                    <span>离线中文 (mili-tts)：{formatBytes(miliStatus().cachedBytes)}</span>
                     <Show when={miliStatus().cachedBytes > 0}>
                       <button
                         type="button"
                         onClick={() => void triggerClearCache('mili-tts')}
                         class="text-zinc-400 hover:text-zinc-200"
                       >
-                        清除
+                        删除
                       </button>
                     </Show>
                   </div>
 
                   <div class="flex items-center justify-between text-[11px] text-zinc-400">
                     <span>
-                      Kokoro：{formatBytes(kokoroStatus().cachedBytes)}
+                      离线双语 (Kokoro)：{formatBytes(kokoroStatus().cachedBytes)}
                       {kokoroStatus().backend ? ` (${kokoroStatus().backend})` : ''}
                     </span>
                     <Show when={kokoroStatus().cachedBytes > 0}>
@@ -2179,7 +2189,7 @@ export function App() {
                         onClick={() => void triggerClearCache('kokoro')}
                         class="text-zinc-400 hover:text-zinc-200"
                       >
-                        清除
+                        删除
                       </button>
                     </Show>
                   </div>
@@ -2203,10 +2213,10 @@ export function App() {
                   </label>
                 </div>
 
-                {/* 本机 Sidecar 自定义参数 */}
+                {/* 本机加速服务自定义参数 */}
                 <div class="space-y-2 border-t border-zinc-800/70 pt-3">
                   <div class="flex items-center justify-between">
-                    <span class="font-medium text-zinc-300">本机 / 远程 Sidecar 参数</span>
+                    <span class="font-medium text-zinc-300">本机加速服务参数（Sidecar）</span>
                     <label class="flex cursor-pointer items-center gap-1.5 text-[11px] text-zinc-400">
                       <input
                         type="checkbox"
@@ -2217,12 +2227,12 @@ export function App() {
                           })
                         }
                       />
-                      自动探测
+                      智能自动时优先连接
                     </label>
                   </div>
 
                   <label class="block space-y-1">
-                    <span class="text-[11px] text-zinc-400">Base URL</span>
+                    <span class="text-[11px] text-zinc-400">接口地址</span>
                     <input
                       type="text"
                       value={settings().sidecar.baseUrl}
@@ -2242,7 +2252,7 @@ export function App() {
 
                   <div class="grid grid-cols-2 gap-2">
                     <label class="block space-y-1">
-                      <span class="text-[11px] text-zinc-400">Model</span>
+                      <span class="text-[11px] text-zinc-400">模型</span>
                       <input
                         type="text"
                         value={settings().sidecar.model}
@@ -2255,7 +2265,7 @@ export function App() {
                       />
                     </label>
                     <label class="block space-y-1">
-                      <span class="text-[11px] text-zinc-400">Voice</span>
+                      <span class="text-[11px] text-zinc-400">音色</span>
                       <input
                         type="text"
                         value={settings().sidecar.voice}
@@ -2290,7 +2300,7 @@ export function App() {
                       onClick={() => probeSidecar()}
                       class="rounded-lg bg-zinc-800 px-2.5 py-1 text-[11px] font-medium text-zinc-100 hover:bg-zinc-700 disabled:opacity-50"
                     >
-                      {testingSidecar() ? '检测中…' : '测试连通性'}
+                      {testingSidecar() ? '检测中…' : '测试连接'}
                     </button>
                     <Show when={sidecarTest()}>
                       {(result) => (

@@ -90,7 +90,7 @@ function limitPeak(audio: Float32Array): void {
  */
 export class MiliTtsProvider implements TtsProvider {
   readonly id = 'mili-tts' as const;
-  readonly label = 'mili-tts 端侧中文';
+  readonly label = '离线中文 (mili-tts)';
   readonly mode = 'audio' as const;
 
   private getConfig: () => LocalModelsConfig;
@@ -289,7 +289,7 @@ export class MiliTtsProvider implements TtsProvider {
     if (existing !== undefined) return existing;
 
     if (!this.wasmModule || !this.mili) {
-      throw new Error('mili-tts WASM 运行时初始化失败。');
+      throw new Error('mili-tts 运行时初始化失败');
     }
 
     const voiceBytes = await fetchAndCacheBinary(this.store, voiceKey(voice), voiceUrl(voice), {
@@ -317,7 +317,7 @@ export class MiliTtsProvider implements TtsProvider {
       throw new DOMException('Aborted', 'AbortError');
     }
     if (!this.mili) {
-      throw new Error('mili-tts 引擎未初始化。');
+      throw new Error('mili-tts 引擎未初始化');
     }
 
     const sentences = JSON.parse(this.mili.read(chunk.text)) as MiliSentence[];

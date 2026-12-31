@@ -211,7 +211,7 @@ export default defineBackground(() => {
         ...session.snapshot,
         routingMode: settings.routingMode,
         status: 'error',
-        errorMessage: '当前页面未提取到可朗读的正文内容。',
+        errorMessage: '当前页面未提取到可朗读的正文',
       };
       await broadcastState(tabId);
       return;
@@ -410,7 +410,7 @@ export default defineBackground(() => {
     const session = getSession(tabId);
     const doc = session.snapshot.document;
     if (!doc || doc.blocks.length === 0) {
-      return { ok: false, error: '当前页面尚未提取正文，请先提取再精筛。' };
+      return { ok: false, error: '当前页面尚未提取正文，请先提取再精筛' };
     }
 
     const settings = await loadSettings();
@@ -507,7 +507,7 @@ export default defineBackground(() => {
           });
         return true;
       }
-      sendResponse({ ok: false, error: '无法获取当前标签页，无法打开侧边栏。' });
+      sendResponse({ ok: false, error: '无法获取当前标签页，无法打开侧边栏' });
       return false;
     }
 

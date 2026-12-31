@@ -313,7 +313,7 @@ export function parseRefinementResponse(
 
 /**
  * Triggers Chrome Built-in AI (Gemini Nano) download directly inside a user click gesture
- * in Side Panel, reporting download progress (0..1) via `onProgress`.
+ * in Side Panel, reporting download progress (`[0, 1]`) via `onProgress`.
  */
 export async function downloadChromeAiModel(
   onProgress?: (fraction: number) => void,
@@ -391,7 +391,7 @@ async function createChromeAiSession(
 
   if ((avail === 'downloadable' || avail === 'after-download') && !hasUserActivation()) {
     throw new Error(
-      'Chrome 内置 AI 尚未下载，请先到「设置 → AI 正文精筛」点击「下载 Gemini Nano」（或在正文页手动点击「AI 精筛」）',
+      'Chrome 内置 AI 尚未下载，请打开「设置 → AI 正文精筛（可选）」，点击「测试可用性」后再下载 Gemini Nano，或在正文页手动点击「AI 精筛」',
     );
   }
 
@@ -477,11 +477,11 @@ async function promptOpenAiCompatible(
 ): Promise<string> {
   const baseUrl = normalizeBaseUrl(config.baseUrl);
   if (!baseUrl) {
-    throw new Error('请先填写 LLM Base URL');
+    throw new Error('请先填写 AI 精筛接口地址');
   }
   const model = config.model.trim();
   if (!model) {
-    throw new Error('请先填写 LLM Model 名称');
+    throw new Error('请先选择或填写模型名称');
   }
 
   const headers = buildProviderHeaders(config, true);
@@ -505,7 +505,7 @@ async function promptOpenAiCompatible(
       body: buildBody(true),
     }),
     45_000,
-    'LLM 精筛',
+    'AI 精筛',
   );
 
   if (res.status === 400) {
@@ -517,14 +517,14 @@ async function promptOpenAiCompatible(
         body: buildBody(false),
       }),
       45_000,
-      'LLM 精筛',
+      'AI 精筛',
     );
   }
 
   if (!res.ok) {
     const errText = await res.text().catch(() => '');
     throw new Error(
-      `LLM 请求失败 (HTTP ${res.status}${errText ? `: ${errText.slice(0, 80)}` : ''})`,
+      `AI 精筛请求失败，HTTP ${res.status}${errText ? `：${errText.slice(0, 120)}` : ''}`,
     );
   }
 
@@ -533,11 +533,15 @@ async function promptOpenAiCompatible(
   };
   const content = data.choices?.[0]?.message?.content;
   if (!content) {
-    throw new Error('LLM 未返回有效文本内容');
+    throw new Error('AI 精筛未返回有效内容');
   }
   return content;
 }
 
+/**
+ * Checks whether the configured AI refinement backend (Chrome Built-in AI, local Ollama/LM Studio,
+ * or remote OpenAI-compatible API) is reachable, returning discovered model IDs when available.
+ */
 export async function testLlmConnection(
   config: LlmConfig,
   fetchImpl: typeof fetch = (...args) => globalThis.fetch(...args),
@@ -568,7 +572,7 @@ export async function testLlmConnection(
       if (avail === 'downloadable' || avail === 'downloading' || avail === 'after-download') {
         return {
           ok: true,
-          message: 'Chrome 内置 AI 尚未下载，请点击右侧「下载 Gemini Nano」后再启用精筛',
+          message: 'Chrome 内置 AI 尚未下载，请点击「下载 Gemini Nano」后再启用精筛',
           latencyMs,
           chromeAiAvailability: avail === 'downloading' ? 'downloading' : 'downloadable',
         };
@@ -591,7 +595,7 @@ export async function testLlmConnection(
 
   const baseUrl = normalizeBaseUrl(config.baseUrl);
   if (!baseUrl) {
-    return { ok: false, message: '请输入 Base URL（例如 http://127.0.0.1:11434/v1）', latencyMs: 0 };
+    return { ok: false, message: '请填写接口地址（例如 http://127.0.0.1:11434/v1）', latencyMs: 0 };
   }
 
   const controller = new AbortController();
@@ -651,7 +655,7 @@ export async function testLlmConnection(
     }
     return {
       ok: false,
-      message: `服务返回 HTTP ${res.status}，请检查地址或 API Key`,
+      message: `服务返回 HTTP ${res.status}，请检查接口地址或 API Key`,
       latencyMs,
     };
   } catch (err) {

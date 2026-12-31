@@ -74,7 +74,7 @@ describe('TtsRouter and OpenAiSidecarProvider', () => {
       routingMode: 'sidecar',
     });
     expect(offlineExplicitDecision.provider.id).toBe('web-speech');
-    expect(offlineExplicitDecision.noticeMessage).toContain('Sidecar');
+    expect(offlineExplicitDecision.noticeMessage).toContain('本机加速');
   });
 
   it('routes Mandarin to mili-tts, English and mixed to kokoro, and never sends pure English to mili-tts', async () => {

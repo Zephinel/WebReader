@@ -396,7 +396,7 @@ export function extractReadableDocument(
   }
 
   return {
-    title: title || 'Untitled page',
+    title: title || '未命名网页',
     url,
     byline,
     blocks,

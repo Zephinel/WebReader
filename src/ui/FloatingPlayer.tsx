@@ -25,12 +25,12 @@ export function FloatingPlayer(props: FloatingPlayerProps) {
     props.snapshot.status === 'extracting' || props.snapshot.status === 'loading';
   const totalChunks = () => props.snapshot.totalChunks ?? props.snapshot.chunks.length;
   const activeStep = () =>
-    totalChunks() > 0 ? `${props.snapshot.currentChunkIndex + 1} / ${totalChunks()}` : '0 / 0';
+    totalChunks() > 0 ? `${props.snapshot.currentChunkIndex + 1} / ${totalChunks()}` : '';
 
   const engineLabel = () => {
     const engine = props.snapshot.activeEngine;
     if (!engine) return ROUTING_MODE_LABELS[props.snapshot.routingMode] ?? '准备中';
-    const base = engine === 'sidecar' ? 'Sidecar' : ENGINE_SHORT_LABELS[engine];
+    const base = ENGINE_SHORT_LABELS[engine];
     if (props.snapshot.status === 'loading') return `${base} · 合成中`;
     if (props.snapshot.status === 'extracting') return '提取中…';
     return props.snapshot.activeBackend ? `${base} · ${props.snapshot.activeBackend}` : base;
@@ -140,7 +140,9 @@ export function FloatingPlayer(props: FloatingPlayerProps) {
                 />
                 <span class="truncate">{engineLabel()}</span>
               </span>
-              <span class="shrink-0 whitespace-nowrap tabular-nums">{activeStep()}</span>
+              <Show when={activeStep()}>
+                <span class="shrink-0 whitespace-nowrap tabular-nums">{activeStep()}</span>
+              </Show>
             </div>
           </div>
 

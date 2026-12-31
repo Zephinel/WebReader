@@ -100,3 +100,14 @@ Verified all 5 built-in Cloud TTS providers against their live official API docs
 4. Restricted `lang_code` injection in `OpenAiSidecarProvider` to `mlx` Kokoro models while keeping automatic `zf_*` → `af_heart` pure-English voice switching for both `mlx-audio` and `Kokoro-FastAPI` so Windows/Linux servers receive pure OpenAI `/v1/audio/speech` payloads.
 5. checks loosened or changed, for line 5 of the acceptance sheet (what waits for the owner, and what the agent records; no base profile was compared with): none
 6. Confirm testing on macOS/Windows and approve merging `feat/cloud-tts` into `main` (default: verify in browser, then merge into `main`).
+
+## 2026-12-30 — Plain-wording audit, UI/doc unification, and wording guardrails
+
+Audited UI copy, developer docs, and public doc comments via `/plain-wording`, unified user-facing Chinese terminology with owner approval, fixed doc/comment truth gaps and error-punctuation edge cases, and added automated wording guardrails (`plain-wording.json`, `tests/plain-wording.test.ts`). Ran `scan_wording.py` (0 findings on `docs` and `doc-comments`), `npm run test` (10 test files / 41 tests passed), `npm run typecheck`, `npm run build`, and `npm run check` (all exited 0).
+
+1. Unified UI vocabulary across Side Panel, Floating Mini Player, status bar, and runtime notices (`离线中文` / `离线双语`, `本机加速`, `系统语音`, `接口地址`, `删除`), localized raw English runtime errors, added `trimTrailingPunctuation` and `formatSynthesisFallbackNotice` in `src/shared/state-transitions.ts`, hid `0 / 0` during extraction, fixed Chrome AI download guidance and per-provider custom voice placeholders, tightened long/semicolon-chained sentences across `docs/*.md` and `CURRENT.md`, fixed `docs/product.md` / `docs/architecture.md` Cloud TTS omissions, updated public JSDoc comments, and added `plain-wording.json` + `tests/plain-wording.test.ts`.
+2. Reload `.output/chrome-mv3/` in Chrome/Edge and spot-check the Side Panel settings cards, Floating Mini Player badge, and fallback error notices.
+3. Live Chrome/Edge visual check of the updated Chinese labels, `.github/workflows/docaxioms.yml`, and `origin/main` base comparisons were not run.
+4. Kept `Sidecar` as an optional parenthetical only in the Advanced settings drawer (`本机加速服务参数（Sidecar）`) and preserved technical terms (`Sidecar`, `Web Speech API`, `on-device`) in developer docs per `plain-wording` surface boundaries.
+5. checks loosened or changed, for line 5 of the acceptance sheet (what waits for the owner, and what the agent records; no base profile was compared with): none
+6. Confirm the unified UI labels in Chrome/Edge and approve merging `feat/cloud-tts` into `main` (default: verify in browser, then merge into `main`).

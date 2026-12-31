@@ -1,3 +1,4 @@
+import { formatSynthesisFallbackNotice } from '../shared/state-transitions';
 import type {
   PlaybackStatus,
   SpeechChunk,
@@ -49,8 +50,8 @@ function voiceForProvider(providerId: TtsProviderId, settings: WebReaderSettings
  *    up to `prefetchAhead = 2` sentences ahead) so upcoming sentences generate while
  *    the current sentence plays without fighting over the GPU or WASM main thread.
  * 3. Emit `status: 'playing'` right when audio output actually starts.
- * 4. Play both encoded audio (WAV/MP3 from Sidecar) and raw Float32 PCM (from on-device
- *    mili-tts / Kokoro-82M-v1.1-zh) through Web Audio API.
+ * 4. Play both encoded audio (WAV/MP3 from Sidecar or Cloud TTS) and raw Float32 PCM
+ *    (from on-device mili-tts / Kokoro-82M-v1.1-zh) through Web Audio API.
  */
 export class StreamingAudioQueue {
   private router: TtsRouter;
@@ -270,7 +271,9 @@ export class StreamingAudioQueue {
                 blockId: chunk.blockId,
                 activeEngine: 'web-speech',
                 status: 'playing',
-                noticeMessage: `音频合成失败（${err instanceof Error ? err.message : 'network'}），已切换系统 Web Speech 继续朗读。`,
+                noticeMessage: formatSynthesisFallbackNotice(
+                  err instanceof Error ? err.message : '网络异常',
+                ),
               });
               this.activeDirectProvider = fallback;
               await fallback.speakDirect(chunk, { rate: this.rate, signal: controller.signal });

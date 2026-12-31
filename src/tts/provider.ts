@@ -57,8 +57,9 @@ export interface RouteDecision {
 }
 
 /**
- * Routes a SpeechChunk across Tier 1 (Local Sidecar), Tier 2 (built-in on-device
- * mili-tts / Kokoro-82M-v1.1-zh), and Tier 3 (Web Speech API fallback) (D-4).
+ * Routes each SpeechChunk across local Tier 1 (Sidecar), Tier 2 (on-device
+ * `mili-tts` and `Kokoro-82M-v1.1-zh`), Tier 3 (Web Speech API fallback), or
+ * explicit opt-in Cloud TTS (D-4, D-10). Never routes to `cloud-tts` in `auto` mode.
  */
 export class TtsRouter {
   private providers = new Map<TtsProviderId, TtsProvider>();
@@ -81,7 +82,7 @@ export class TtsRouter {
   async resolve(chunk: SpeechChunk, settings: WebReaderSettings): Promise<RouteDecision> {
     const fallback = this.providers.get('web-speech');
     if (!fallback) {
-      throw new Error('No fallback Web Speech provider registered.');
+      throw new Error('系统语音引擎不可用');
     }
 
     // Explicit provider selection
@@ -97,7 +98,7 @@ export class TtsRouter {
         this.onAutoDownload?.(selected);
         return {
           provider: fallback,
-          noticeMessage: `正在后台准备 ${selected.label}，先用系统 Web Speech 朗读，完成后自动切换。`,
+          noticeMessage: `正在后台准备 ${selected.label}，先用系统语音朗读，完成后自动切换`,
         };
       }
 
@@ -105,10 +106,10 @@ export class TtsRouter {
         provider: fallback,
         noticeMessage:
           settings.routingMode === 'sidecar'
-            ? '本机 Sidecar 未连接，已自动降级到系统 Web Speech 朗读。'
+            ? '本机加速未连接，已改用系统语音朗读'
             : settings.routingMode === 'cloud-tts'
-              ? '云端 TTS 尚未配置 API Key 或端点，已自动降级到系统 Web Speech 朗读。'
-              : `${settings.routingMode} 未就绪，已自动降级到系统 Web Speech 朗读。`,
+              ? '云端 TTS 尚未填写 API Key 或接口地址，已改用系统语音朗读'
+              : `${selected?.label ?? settings.routingMode} 尚未就绪，已改用系统语音朗读`,
       };
     }
 

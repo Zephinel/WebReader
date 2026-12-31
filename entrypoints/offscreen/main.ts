@@ -48,10 +48,10 @@ const workerClient = new WorkerLocalTtsClient(
 
 const sidecarProvider = new OpenAiSidecarProvider(() => currentSettings.sidecar);
 const cloudTtsProvider = new CloudTtsProvider(() => currentSettings.cloudTts);
-const miliProvider = new WorkerLocalTtsProvider('mili-tts', 'mili-tts 端侧中文', workerClient);
+const miliProvider = new WorkerLocalTtsProvider('mili-tts', '离线中文 (mili-tts)', workerClient);
 const kokoroProvider = new WorkerLocalTtsProvider(
   'kokoro',
-  'Kokoro-82M-v1.1-zh 端侧中英',
+  '离线双语 (Kokoro)',
   workerClient,
 );
 const webSpeechProvider = new WebSpeechProvider();

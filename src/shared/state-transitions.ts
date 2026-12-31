@@ -10,15 +10,15 @@ import type {
 
 export const ROUTING_MODE_LABELS: Record<TtsRoutingMode, string> = {
   auto: '智能自动',
-  'mili-tts': '端侧中文',
-  kokoro: '端侧双语',
+  'mili-tts': '离线中文',
+  kokoro: '离线双语',
   sidecar: '本机加速',
   'cloud-tts': '云端 TTS',
   'web-speech': '系统语音',
 };
 
 export const ENGINE_SHORT_LABELS: Record<TtsProviderId, string> = {
-  sidecar: '本机 Sidecar',
+  sidecar: '本机加速',
   'cloud-tts': '云端 TTS',
   'mili-tts': 'mili-tts',
   kokoro: 'Kokoro',
@@ -26,12 +26,29 @@ export const ENGINE_SHORT_LABELS: Record<TtsProviderId, string> = {
 };
 
 export const ENGINE_FRIENDLY_LABELS: Record<TtsProviderId, string> = {
-  sidecar: '本机加速 (Sidecar)',
+  sidecar: '本机加速',
   'cloud-tts': '云端 TTS',
-  'mili-tts': '端侧中文 (mili-tts)',
-  kokoro: '端侧双语 (Kokoro)',
+  'mili-tts': '离线中文 (mili-tts)',
+  kokoro: '离线双语 (Kokoro)',
   'web-speech': '系统语音',
 };
+
+/**
+ * Removes trailing sentence punctuation and whitespace from a reason fragment
+ * so embedding it in another notice never creates doubled punctuation.
+ */
+export function trimTrailingPunctuation(raw: string): string {
+  return raw.trim().replace(/[。.!！?？;；]+$/, '');
+}
+
+/**
+ * Formats a fallback notice when an audio provider fails during synthesis,
+ * keeping the reason separate from the recovery sentence without nested brackets.
+ */
+export function formatSynthesisFallbackNotice(reason: string): string {
+  const cleaned = trimTrailingPunctuation(reason) || '网络异常';
+  return `音频合成失败：${cleaned}。已改用系统语音继续朗读`;
+}
 
 export const STATUS_PHASE_LABELS: Record<PlaybackStatus, string> = {
   idle: '待机',
@@ -88,8 +105,11 @@ export function createSwitchingNotice(
       ? 'Kokoro-82M'
       : settings.sidecar.model.toLowerCase().includes('qwen3')
         ? 'Qwen3-TTS'
-        : 'Sidecar';
-    return { kind: 'info', text: `正在切换至本机加速 (${modelTag})…` };
+        : null;
+    return {
+      kind: 'info',
+      text: modelTag ? `正在切换至本机加速 (${modelTag})…` : '正在切换至本机加速…',
+    };
   }
   if (routingMode === 'cloud-tts') {
     const label = settings.cloudTts.model || '云端 TTS';
