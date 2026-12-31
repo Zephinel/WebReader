@@ -105,11 +105,13 @@ export class TtsRouter {
       return {
         provider: fallback,
         noticeMessage:
-          settings.routingMode === 'sidecar'
-            ? '本机加速未连接，已改用系统语音朗读'
-            : settings.routingMode === 'cloud-tts'
-              ? '云端 TTS 尚未填写 API Key 或接口地址，已改用系统语音朗读'
-              : `${selected?.label ?? settings.routingMode} 尚未就绪，已改用系统语音朗读`,
+          settings.routingMode === 'web-speech'
+            ? '当前浏览器不支持系统语音朗读'
+            : settings.routingMode === 'sidecar'
+              ? '本机加速未连接，已改用系统语音朗读'
+              : settings.routingMode === 'cloud-tts'
+                ? '云端 TTS 配置不完整（请检查接口地址、模型与 API Key），已改用系统语音朗读'
+                : `${selected?.label ?? settings.routingMode} 尚未就绪，已改用系统语音朗读`,
       };
     }
 

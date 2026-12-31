@@ -269,6 +269,8 @@ export function createDefaultModelStore(): ModelBinaryStore {
 
 /**
  * Streams a remote binary file with progress callbacks and caches it in `store`.
+ * Returns immediately with `fraction: 1` on a cache hit. Throws an `Error` if the HTTP
+ * response is non-2xx or the downloaded payload is empty.
  */
 export async function fetchAndCacheBinary(
   store: ModelBinaryStore,
@@ -294,7 +296,7 @@ export async function fetchAndCacheBinary(
   const doFetch = options.fetchImpl ?? ((...args: Parameters<typeof fetch>) => globalThis.fetch(...args));
   const res = await doFetch(url, { signal: options.signal });
   if (!res.ok) {
-    throw new Error(`模型下载失败 (${res.status} ${res.statusText}): ${url}`);
+    throw new Error(`模型下载失败（HTTP ${res.status}）`);
   }
 
   const headerTotal = Number(res.headers.get('Content-Length') ?? '0');
@@ -336,7 +338,7 @@ export async function fetchAndCacheBinary(
   }
 
   if (bytes.byteLength === 0) {
-    throw new Error(`模型文件为空: ${key}`);
+    throw new Error('下载的模型文件为空，请重试');
   }
 
   await store.put(key, bytes);
@@ -349,8 +351,10 @@ export async function fetchAndCacheBinary(
 }
 
 /**
- * Estimates total bytes cached in a named Cache API store matching an optional URL substring.
- * Also reports whether any matching entry contains `requiredFragment` (single pass, avoids reading huge blobs twice).
+ * Counts cached entries and total bytes in `cacheName` matching an optional URL substring.
+ * Sets `hasRequiredFragment` to `true` only when a matching entry containing `requiredFragment`
+ * exceeds 50 MB (verifying full ONNX weight files rather than small metadata). Returns zeros if
+ * Cache API is unavailable or unreadable.
  */
 export async function measureCacheApiBytes(
   cacheName: string,

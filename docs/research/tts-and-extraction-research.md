@@ -11,7 +11,7 @@ Research findings collected on 2026-12-30 to inform WebReader MVP architecture d
 
 ## 2026-12 open-source TTS landscape
 
-### Tier 1: Browser / CPU on-device engines (no discrete GPU)
+### Browser / CPU on-device engines (no discrete GPU, Tier 2 routing)
 
 | Model | Params / Size | Runtime | Chinese & English | License | Notes |
 |---|---|---|---|---|---|
@@ -22,7 +22,7 @@ Research findings collected on 2026-12-30 to inform WebReader MVP architecture d
 | `NeuTTS Mini 1` | ~47M (~80 MB) | `ggml` C++ (CPU / ANE) | 9 langs incl. zh/en + offline cloning | NeuTTS Open 1.1 | Commercial threshold license |
 | `Sherpa-ONNX` (Matcha / MeloTTS) | ~80 MB | Browser WASM Web Worker | Mature zh-en code-switching | Apache-2.0 / MIT | Reliable CPU fallback without WebGPU |
 
-### Tier 2: Local Sidecar / workstation open-weight models (0.5B–5B)
+### Local Sidecar / workstation open-weight models (0.5B–5B, Tier 1 routing)
 
 - **`Qwen3-TTS` (0.6B / 1.7B, Apache-2.0):** Top all-rounder with 10 languages, 3-second zero-shot cloning, and sub-100 ms streaming. The 0.6B model runs well locally on Apple Silicon via `mlx-audio` (5/8-bit quantization).
 - **`OmniVoice` (k2-fsa, Qwen3-0.6B backbone, Apache-2.0):** Non-autoregressive diffusion LM supporting 600+ languages, cross-lingual cloning, and voice design. Achieves RTF down to 0.025 on GPU.

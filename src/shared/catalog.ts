@@ -404,7 +404,7 @@ export const LLM_PROVIDER_PRESETS: ReadonlyArray<LlmProviderPreset> = [
   },
   {
     id: 'qwen',
-    label: '通义千问（阿里百炼）',
+    label: '通义千问（阿里云百炼）',
     group: 'cloud',
     provider: 'openai-compatible',
     baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',

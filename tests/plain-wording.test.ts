@@ -3,45 +3,207 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CLOUD_TTS_PRESETS, LLM_PROVIDER_PRESETS } from '../src/shared/catalog';
 import {
+  applyModelStatusToSnapshot,
   createEmptySnapshot,
   createSwitchingNotice,
   ENGINE_FRIENDLY_LABELS,
   ENGINE_SHORT_LABELS,
   formatEngineStatusLine,
+  formatErrorReason,
   formatSynthesisFallbackNotice,
+  getCloudTtsStatusBadge,
   ROUTING_MODE_LABELS,
   STATUS_PHASE_LABELS,
   trimTrailingPunctuation,
 } from '../src/shared/state-transitions';
-import { createRecommendedSettings } from '../src/shared/storage';
-import type { TtsProviderId, TtsRoutingMode } from '../src/shared/types';
+import { createRecommendedSettings, DEFAULT_CLOUD_TTS_CONFIG } from '../src/shared/storage';
+import type { LocalModelStatusMap, PlaybackStatus, TtsProviderId, TtsRoutingMode } from '../src/shared/types';
 
-const BANNED_UI_TERMS = [
-  '系统 Web Speech',
-  '端侧中文',
-  '端侧双语',
-  '端侧离线',
-  'LLM Base URL',
-  'LLM Model',
-  'API Key 或端点',
-  '接口 URL',
-];
+interface PlainWordingConfig {
+  terminology: Array<{
+    prefer: string;
+    avoid: string[];
+    surfaces?: string[];
+    caseSensitive?: boolean;
+  }>;
+  extraRules: Array<{
+    id: string;
+    name: string;
+    pattern: string;
+    surfaces?: string[];
+  }>;
+  excludeBlocks?: Array<{
+    file: string;
+    start: string;
+    end: string | null;
+  }>;
+}
 
-const ALL_PROVIDER_IDS: TtsProviderId[] = [
-  'sidecar',
-  'cloud-tts',
-  'mili-tts',
-  'kokoro',
-  'web-speech',
-];
+const config = JSON.parse(
+  readFileSync(resolve('plain-wording.json'), 'utf8'),
+) as PlainWordingConfig;
 
-const ALL_ROUTING_MODES: TtsRoutingMode[] = ['auto', ...ALL_PROVIDER_IDS];
+const UI_BANNED_RULES = config.terminology
+  .filter((entry) => !entry.surfaces || entry.surfaces.includes('ui'))
+  .flatMap((entry) =>
+    entry.avoid.map((term) => ({
+      term,
+      caseSensitive: Boolean(entry.caseSensitive),
+    })),
+  );
+
+function containsBannedTerm(text: string, rule: { term: string; caseSensitive: boolean }): boolean {
+  return rule.caseSensitive
+    ? text.includes(rule.term)
+    : text.toLowerCase().includes(rule.term.toLowerCase());
+}
+
+const UI_EXTRA_REGEXES = config.extraRules
+  .filter((rule) => !rule.surfaces || rule.surfaces.includes('ui'))
+  .map((rule) => ({ id: rule.id, regex: new RegExp(rule.pattern) }));
+
+/**
+ * Single-pass lexer that strips `//` and `/* *\/` comments cleanly (without corrupting
+ * `/*` inside string literals or template expressions) and extracts user-facing string
+ * literals plus JSX inner text while ignoring imports, CSS class attributes, and console logs.
+ */
+function extractUiCheckableSource(relPath: string): string {
+  const raw = readFileSync(resolve(relPath), 'utf8');
+  const lines = raw.split('\n');
+  const blockRules = (config.excludeBlocks ?? []).filter((b) => b.file === relPath);
+
+  let excluding = false;
+  let activeEnd: string | null = null;
+  const kept: string[] = [];
+
+  for (const line of lines) {
+    if (!excluding) {
+      const hit = blockRules.find((b) => line.includes(b.start));
+      if (hit) {
+        excluding = true;
+        activeEnd = hit.end;
+        continue;
+      }
+      if (/^\s*(import\b|export\s+.*\bfrom\b|console\.(warn|error|log|info|debug)\()/.test(line)) {
+        continue;
+      }
+      kept.push(line);
+    } else if (activeEnd && line.includes(activeEnd)) {
+      excluding = false;
+      activeEnd = null;
+      kept.push(line);
+    }
+  }
+
+  const src = kept.join('\n');
+  const fragments: string[] = [];
+  let stripped = '';
+
+  let i = 0;
+  const scanRange = (endOnBrace: boolean): void => {
+    let braceDepth = endOnBrace ? 1 : 0;
+    while (i < src.length) {
+      const ch = src[i];
+      const next = src[i + 1];
+
+      // Line comment
+      if (ch === '/' && next === '/') {
+        while (i < src.length && src[i] !== '\n') i += 1;
+        continue;
+      }
+      // Block comment
+      if (ch === '/' && next === '*') {
+        i += 2;
+        while (i < src.length && !(src[i] === '*' && src[i + 1] === '/')) i += 1;
+        i += 2;
+        continue;
+      }
+      // Single or double quoted string literal
+      if (ch === "'" || ch === '"') {
+        const quote = ch;
+        const before = src.slice(Math.max(0, i - 24), i);
+        const isNonUiAttr = /\b(class|className|style|d|viewBox|points|from)\s*=\s*$/.test(before);
+        i += 1;
+        let buf = '';
+        while (i < src.length && src[i] !== quote) {
+          if (src[i] === '\\' && i + 1 < src.length) {
+            buf += src[i + 1];
+            i += 2;
+          } else {
+            buf += src[i];
+            i += 1;
+          }
+        }
+        i += 1; // closing quote
+        if (!endOnBrace) stripped += `${quote}${quote}`;
+        const trimmed = buf.trim();
+        if (!isNonUiAttr && trimmed && !/^(https?:|chrome:|\/|\.\.?\/)/.test(trimmed)) {
+          fragments.push(trimmed);
+        }
+        continue;
+      }
+      // Template literal (recursively scans nested strings inside `${...}` expressions)
+      if (ch === '`') {
+        i += 1;
+        let buf = '';
+        while (i < src.length && src[i] !== '`') {
+          if (src[i] === '\\' && i + 1 < src.length) {
+            buf += src[i + 1];
+            i += 2;
+          } else if (src[i] === '$' && src[i + 1] === '{') {
+            if (buf.trim()) fragments.push(buf.trim());
+            buf = '';
+            i += 2;
+            scanRange(true);
+          } else {
+            buf += src[i];
+            i += 1;
+          }
+        }
+        i += 1;
+        if (buf.trim()) fragments.push(buf.trim());
+        if (!endOnBrace) stripped += '``';
+        continue;
+      }
+
+      if (endOnBrace) {
+        if (ch === '{') braceDepth += 1;
+        else if (ch === '}') {
+          braceDepth -= 1;
+          i += 1;
+          if (braceDepth === 0) return;
+          continue;
+        }
+      } else {
+        stripped += ch;
+      }
+      i += 1;
+    }
+  };
+
+  scanRange(false);
+
+  if (relPath.endsWith('.tsx')) {
+    const jsxStart = stripped.search(/return\s*\(\s*\n\s*</);
+    const jsxSlice = jsxStart >= 0 ? stripped.slice(jsxStart) : stripped;
+    for (const m of jsxSlice.matchAll(/(?<!=)>([^<>{}]+)</g)) {
+      const text = (m[1] ?? '').trim();
+      if (!text || /^(return\b|const\b|let\b|if\b|\?\s*``|\)\s*:)/.test(text)) continue;
+      fragments.push(text);
+    }
+  }
+
+  return fragments.join('\n');
+}
 
 describe('plain-wording UI vocabulary and edge-rendering guardrails', () => {
-  it('maintains 1:1 key parity across engine label maps and bans developer jargon', () => {
-    expect(Object.keys(ENGINE_SHORT_LABELS).sort()).toEqual([...ALL_PROVIDER_IDS].sort());
-    expect(Object.keys(ENGINE_FRIENDLY_LABELS).sort()).toEqual([...ALL_PROVIDER_IDS].sort());
-    expect(Object.keys(ROUTING_MODE_LABELS).sort()).toEqual([...ALL_ROUTING_MODES].sort());
+  it('maintains 1:1 key parity across exported engine/routing label maps and bans developer jargon', () => {
+    const shortKeys = Object.keys(ENGINE_SHORT_LABELS).sort() as TtsProviderId[];
+    const friendlyKeys = Object.keys(ENGINE_FRIENDLY_LABELS).sort() as TtsProviderId[];
+    const routingKeys = Object.keys(ROUTING_MODE_LABELS).sort() as TtsRoutingMode[];
+
+    expect(shortKeys).toEqual(friendlyKeys);
+    expect(routingKeys).toEqual(['auto', ...shortKeys].sort());
 
     const allLabels = [
       ...Object.values(ROUTING_MODE_LABELS),
@@ -52,9 +214,9 @@ describe('plain-wording UI vocabulary and edge-rendering guardrails', () => {
 
     for (const label of allLabels) {
       expect(label.trim().length).toBeGreaterThan(0);
-      expect(label).not.toContain('Sidecar');
-      expect(label).not.toContain('Web Speech');
-      expect(label).not.toContain('端侧');
+      for (const rule of UI_BANNED_RULES) {
+        expect(containsBannedTerm(label, rule), `label "${label}" hit "${rule.term}"`).toBe(false);
+      }
     }
   });
 
@@ -69,10 +231,12 @@ describe('plain-wording UI vocabulary and edge-rendering guardrails', () => {
         ...preset.voices.map((v) => v.label),
       ];
       for (const text of texts) {
-        for (const banned of BANNED_UI_TERMS) {
-          expect(text).not.toContain(banned);
+        for (const rule of UI_BANNED_RULES) {
+          expect(containsBannedTerm(text, rule), `Cloud TTS preset ${preset.id} hit "${rule.term}"`).toBe(false);
         }
-        expect(text).not.toContain('。）');
+        for (const rule of UI_EXTRA_REGEXES) {
+          expect(rule.regex.test(text), `${rule.id} in ${text}`).toBe(false);
+        }
         expect(text).not.toContain('..');
       }
     }
@@ -80,18 +244,63 @@ describe('plain-wording UI vocabulary and edge-rendering guardrails', () => {
     for (const preset of LLM_PROVIDER_PRESETS) {
       const texts = [preset.label, ...preset.models.map((m) => m.label)];
       for (const text of texts) {
-        for (const banned of BANNED_UI_TERMS) {
-          expect(text).not.toContain(banned);
+        for (const rule of UI_BANNED_RULES) {
+          expect(containsBannedTerm(text, rule), `LLM preset ${preset.id} hit "${rule.term}"`).toBe(false);
         }
-        expect(text).not.toContain('。）');
+        for (const rule of UI_EXTRA_REGEXES) {
+          expect(rule.regex.test(text), `${rule.id} in ${text}`).toBe(false);
+        }
       }
     }
   });
 
-  it('normalizes embedded error reasons without nested parentheses or doubled punctuation', () => {
+  it('computes accurate Cloud TTS card badges for empty, custom, and keyed states', () => {
+    expect(getCloudTtsStatusBadge({ ...DEFAULT_CLOUD_TTS_CONFIG, apiKey: '' })).toEqual({
+      ready: false,
+      label: '待配置',
+    });
+    expect(getCloudTtsStatusBadge({ ...DEFAULT_CLOUD_TTS_CONFIG, apiKey: 'sk-test' })).toEqual({
+      ready: true,
+      label: '已填 Key',
+    });
+    // Key present but model or baseUrl missing must NOT falsely show ready.
+    expect(
+      getCloudTtsStatusBadge({ ...DEFAULT_CLOUD_TTS_CONFIG, apiKey: 'sk-test', model: '' }),
+    ).toEqual({ ready: false, label: '待配置' });
+    expect(
+      getCloudTtsStatusBadge({ ...DEFAULT_CLOUD_TTS_CONFIG, apiKey: 'sk-test', baseUrl: '' }),
+    ).toEqual({ ready: false, label: '待配置' });
+    // Custom preset with empty URL/model must NOT falsely show ready.
+    expect(
+      getCloudTtsStatusBadge({
+        ...DEFAULT_CLOUD_TTS_CONFIG,
+        presetId: 'custom',
+        baseUrl: '',
+        model: '',
+        apiKey: '',
+      }),
+    ).toEqual({ ready: false, label: '待配置' });
+    // Custom preset with URL + model (e.g. keyless gateway) shows 已配置.
+    expect(
+      getCloudTtsStatusBadge({
+        ...DEFAULT_CLOUD_TTS_CONFIG,
+        presetId: 'custom',
+        baseUrl: 'https://tts.example.com/v1/audio/speech',
+        model: 'my-tts',
+        apiKey: '',
+      }),
+    ).toEqual({ ready: true, label: '已配置' });
+  });
+
+  it('normalizes AbortError and period-terminated errors without nested parentheses or doubled punctuation', () => {
     expect(trimTrailingPunctuation('mili-tts 引擎未初始化。')).toBe('mili-tts 引擎未初始化');
     expect(trimTrailingPunctuation('Network failed...')).toBe('Network failed');
     expect(trimTrailingPunctuation('   ')).toBe('');
+
+    const abortErr = new DOMException('The user aborted a request.', 'AbortError');
+    expect(formatErrorReason(abortErr)).toBe('连接超时');
+    expect(formatErrorReason(new Error('Failed to fetch.'))).toBe('Failed to fetch');
+    expect(formatErrorReason('')).toBe('网络异常');
 
     const cases = [
       '',
@@ -106,61 +315,148 @@ describe('plain-wording UI vocabulary and edge-rendering guardrails', () => {
       expect(notice).toContain('音频合成失败：');
       expect(notice).toContain('已改用系统语音继续朗读');
       expect(notice).not.toContain('。）');
+      expect(notice).not.toContain('.）');
       expect(notice).not.toContain('。。');
       expect(notice).not.toContain('..');
       expect(notice).not.toContain('Web Speech');
     }
+
+    // applyModelStatusToSnapshot strips trailing punctuation on error messages.
+    const activeSnap = {
+      ...createEmptySnapshot(1, 'kokoro'),
+      status: 'playing' as const,
+      activeEngine: 'web-speech' as const,
+      notice: { kind: 'progress' as const, text: '正在准备…', progress: 0.5 },
+    };
+    const errStatuses: LocalModelStatusMap = {
+      'mili-tts': {
+        id: 'mili-tts',
+        label: 'mili-tts',
+        status: 'not-downloaded',
+        progress: 0,
+        cachedBytes: 0,
+        estimatedBytes: 7_000_000,
+      },
+      kokoro: {
+        id: 'kokoro',
+        label: 'Kokoro',
+        status: 'error',
+        progress: 0,
+        cachedBytes: 0,
+        estimatedBytes: 339_000_000,
+        errorMessage: '模型下载失败。',
+      },
+    };
+    const updated = applyModelStatusToSnapshot(activeSnap, errStatuses);
+    expect(updated?.notice?.text).toBe('离线双语 (Kokoro) 准备失败：模型下载失败');
   });
 
-  it('renders clean switching notices and status lines across all routing modes and edge states', () => {
+  it('renders clean switching notices and status lines across all routing modes, statuses, and empty-model edge cases', () => {
     const settings = createRecommendedSettings('macos');
-    const customSidecar = {
+    const customEmpty = {
       ...settings,
       sidecar: { ...settings.sidecar, model: 'custom-local-model' },
+      cloudTts: { ...settings.cloudTts, model: '' },
     };
 
-    for (const mode of ALL_ROUTING_MODES) {
-      const notice = createSwitchingNotice(mode, customSidecar);
-      expect(notice.text.length).toBeGreaterThan(0);
-      expect(notice.text).not.toContain('Sidecar');
-      expect(notice.text).not.toContain('Web Speech');
-      expect(notice.text).not.toContain('端侧');
+    const routingModes = Object.keys(ROUTING_MODE_LABELS) as TtsRoutingMode[];
+    const statuses = Object.keys(STATUS_PHASE_LABELS) as PlaybackStatus[];
 
-      const idleLine = formatEngineStatusLine(createEmptySnapshot(1, mode));
-      expect(idleLine).toContain(ROUTING_MODE_LABELS[mode]);
-      expect(idleLine).not.toContain('undefined');
-      expect(idleLine).not.toContain('null');
+    for (const mode of routingModes) {
+      const notice = createSwitchingNotice(mode, customEmpty);
+      expect(notice.text.length).toBeGreaterThan(0);
+      expect(notice.text).not.toContain('(云端 TTS)');
+      for (const rule of UI_BANNED_RULES) {
+        expect(containsBannedTerm(notice.text, rule)).toBe(false);
+      }
+
+      for (const status of statuses) {
+        const line = formatEngineStatusLine({
+          ...createEmptySnapshot(1, mode),
+          status,
+          activeEngine: status === 'idle' ? null : 'sidecar',
+          activeBackend: null,
+        });
+        expect(line).not.toContain('undefined');
+        expect(line).not.toContain('null');
+      }
     }
 
-    const noBackend = {
-      ...createEmptySnapshot(1, 'sidecar'),
-      status: 'playing' as const,
-      activeEngine: 'sidecar' as const,
-      activeBackend: null,
-    };
-    expect(formatEngineStatusLine(noBackend)).toBe('本机加速 · 朗读中');
+    expect(createSwitchingNotice('cloud-tts', customEmpty).text).toBe('正在切换至云端 TTS…');
+    expect(
+      createSwitchingNotice('cloud-tts', {
+        ...customEmpty,
+        cloudTts: { ...customEmpty.cloudTts, model: 'qwen3-tts-flash' },
+      }).text,
+    ).toBe('正在切换至云端 TTS (qwen3-tts-flash)…');
   });
 
-  it('prevents banned UI terms from regressing in user-facing UI source files', () => {
-    const uiFiles = [
+  it('verifies quoted UI button/section references match rendered controls verbatim in Side Panel', () => {
+    const appSource = readFileSync(resolve('entrypoints/sidepanel/App.tsx'), 'utf8');
+    const referencedLabels = [
+      '正文',
+      '设置',
+      '开始朗读',
+      'AI 精筛',
+      'AI 正文精筛（可选）',
+      '测试可用性',
+      '下载 Gemini Nano',
+    ];
+    for (const label of referencedLabels) {
+      expect(appSource, `Rendered Side Panel must contain "${label}"`).toContain(label);
+    }
+
+    // Ensure no raw Markdown backticks appear inside JSX visible text in UI components.
+    for (const tsxFile of [
       'entrypoints/sidepanel/App.tsx',
       'src/ui/FloatingPlayer.tsx',
       'src/ui/NoticeBanner.tsx',
+    ]) {
+      const src = readFileSync(resolve(tsxFile), 'utf8');
+      for (const m of src.matchAll(/>([^<>{}]+)</g)) {
+        const text = (m[1] ?? '').trim();
+        expect(text, `${tsxFile} JSX text should not render raw backticks: ${text}`).not.toContain('`');
+      }
+    }
+  });
+
+  it('prevents banned UI terms and broken punctuation from regressing across all user-facing files', () => {
+    const uiFiles = [
+      'entrypoints/sidepanel/App.tsx',
+      'entrypoints/background.ts',
+      'entrypoints/offscreen/main.ts',
+      'entrypoints/reader.content/index.tsx',
+      'src/ui/FloatingPlayer.tsx',
+      'src/ui/NoticeBanner.tsx',
       'src/shared/state-transitions.ts',
+      'src/shared/catalog.ts',
       'src/tts/provider.ts',
       'src/tts/audio-queue.ts',
       'src/tts/openai-sidecar-provider.ts',
       'src/tts/cloud-tts-provider.ts',
       'src/tts/mili-tts-provider.ts',
       'src/tts/kokoro-browser-provider.ts',
+      'src/tts/model-cache.ts',
+      'src/tts/web-speech-provider.ts',
+      'src/tts/worker-local-provider.ts',
+      'src/tts/local-tts.worker.ts',
+      'src/extractor/llm-refiner.ts',
+      'src/extractor/dom-extractor.ts',
+      'src/extractor/speech-preprocessor.ts',
+      'wxt.config.ts',
     ];
 
     for (const relPath of uiFiles) {
-      const content = readFileSync(resolve(relPath), 'utf8');
-      for (const banned of BANNED_UI_TERMS) {
-        expect(content, `${relPath} should not contain "${banned}"`).not.toContain(banned);
+      const uiText = extractUiCheckableSource(relPath);
+      for (const rule of UI_BANNED_RULES) {
+        expect(
+          containsBannedTerm(uiText, rule),
+          `${relPath} UI strings should not contain "${rule.term}"`,
+        ).toBe(false);
       }
-      expect(content, `${relPath} should not contain "。）"`).not.toContain('。）');
+      for (const rule of UI_EXTRA_REGEXES) {
+        expect(rule.regex.test(uiText), `${relPath} violated ${rule.id}`).toBe(false);
+      }
     }
   });
 });

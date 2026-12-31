@@ -1,3 +1,4 @@
+import { formatErrorReason } from '../shared/state-transitions';
 import type {
   BlockRefinement,
   LlmConfig,
@@ -196,7 +197,7 @@ function extractJsonPayload(raw: string): unknown {
     if (arrStart >= 0 && arrEnd > arrStart) {
       return JSON.parse(candidate.slice(arrStart, arrEnd + 1));
     }
-    throw new Error('LLM 返回内容不是有效 JSON');
+    throw new Error('AI 精筛返回的内容格式无效，请重试');
   }
 }
 
@@ -204,6 +205,7 @@ function extractJsonPayload(raw: string): unknown {
  * Parses and validates LLM JSON verdicts/decisions against the batch's actual blocks.
  * Supports both the primary `{ verdicts, rewrites }` schema (explicit keep/skip per block)
  * and legacy `{ decisions }` arrays, enforcing strict blockId and code/table rewrite checks.
+ * Throws an `Error` if `rawText` does not contain valid JSON.
  */
 export function parseRefinementResponse(
   rawText: string,
@@ -381,17 +383,17 @@ async function createChromeAiSession(
 ): Promise<ChromeLanguageModelSession> {
   const handle = getChromeAiApi();
   if (!handle) {
-    throw new Error('当前 Chrome 未启用内置 AI (Prompt API)，请改用本机 Ollama 或远程 API');
+    throw new Error('当前 Chrome 未启用内置 AI (Prompt API)，请改用本机 Ollama 或云端 API');
   }
 
   const avail = await queryChromeAiAvailability(handle.api, handle.isModern);
   if (avail === 'no' || avail === 'unavailable') {
-    throw new Error('Chrome 内置 AI (Gemini Nano) 在当前设备不可用，请切换本机 Ollama 或远程 API');
+    throw new Error('Chrome 内置 AI (Gemini Nano) 在当前设备不可用，请切换本机 Ollama 或云端 API');
   }
 
   if ((avail === 'downloadable' || avail === 'after-download') && !hasUserActivation()) {
     throw new Error(
-      'Chrome 内置 AI 尚未下载，请打开「设置 → AI 正文精筛（可选）」，点击「测试可用性」后再下载 Gemini Nano，或在正文页手动点击「AI 精筛」',
+      'Chrome 内置 AI 尚未下载。请打开「设置」→「AI 正文精筛（可选）」，先点击「测试可用性」再点击「下载 Gemini Nano」，或在「正文」页手动点击「AI 精筛」',
     );
   }
 
@@ -554,7 +556,7 @@ export async function testLlmConnection(
     if (!handle) {
       return {
         ok: false,
-        message: '未检测到 Chrome 内置 AI（可在 chrome://flags 开启 Prompt API，或改用 Ollama / 远程 API）',
+        message: '未检测到 Chrome 内置 AI（可在 chrome://flags 开启 Prompt API，或改用本机 Ollama / 云端 API）',
         latencyMs,
         chromeAiAvailability: 'unavailable',
       };
@@ -579,14 +581,14 @@ export async function testLlmConnection(
       }
       return {
         ok: false,
-        message: `Chrome 内置 AI 当前不可用（状态：${avail}）`,
+        message: 'Chrome 内置 AI 当前在此设备不可用',
         latencyMs,
         chromeAiAvailability: 'unavailable',
       };
     } catch (err) {
       return {
         ok: false,
-        message: `检测 Chrome 内置 AI 失败（${err instanceof Error ? err.message : String(err)}）`,
+        message: `检测 Chrome 内置 AI 失败（${formatErrorReason(err)}）`,
         latencyMs,
         chromeAiAvailability: 'unavailable',
       };
@@ -660,10 +662,10 @@ export async function testLlmConnection(
     };
   } catch (err) {
     const latencyMs = Date.now() - startedAt;
-    const reason = err instanceof Error ? err.message : String(err);
+    const reason = formatErrorReason(err, '连接超时');
     return {
       ok: false,
-      message: `无法连接到 ${baseUrl}（${reason}）`,
+      message: `无法连接 ${baseUrl}（${reason}）`,
       latencyMs,
     };
   } finally {

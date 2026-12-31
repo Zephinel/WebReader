@@ -357,8 +357,9 @@ export class CloudTtsProvider implements TtsProvider {
 }
 
 /**
- * Runs a real short sample synthesis against the configured Cloud TTS endpoint so the user
- * can verify credentials, model, voice, and hear a live preview in Settings (D-10).
+ * Runs a short sample synthesis against the configured Cloud TTS endpoint (18 s timeout)
+ * so the user can verify credentials, model, voice, and hear a live preview in Settings (D-10).
+ * Never throws. Returns `{ ok: false, message, latencyMs }` on validation, network, or HTTP errors.
  */
 export async function testCloudTtsConnection(
   config: CloudTtsConfig,

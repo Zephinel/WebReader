@@ -48,7 +48,7 @@ function voiceForProvider(providerId: TtsProviderId, settings: WebReaderSettings
  * 1. Synthesize the current sentence exclusively first (zero contention on TTFA).
  * 2. The instant playback starts, run a serial background prefetcher (concurrency = 1,
  *    up to `prefetchAhead = 2` sentences ahead) so upcoming sentences generate while
- *    the current sentence plays without fighting over the GPU or WASM main thread.
+ *    the current sentence plays without fighting over the GPU or local TTS worker thread.
  * 3. Emit `status: 'playing'` right when audio output actually starts.
  * 4. Play both encoded audio (WAV/MP3 from Sidecar or Cloud TTS) and raw Float32 PCM
  *    (from on-device mili-tts / Kokoro-82M-v1.1-zh) through Web Audio API.

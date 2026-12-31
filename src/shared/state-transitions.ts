@@ -1,5 +1,6 @@
 import type {
   ActiveNotice,
+  CloudTtsConfig,
   LocalModelStatusMap,
   PlaybackSnapshot,
   PlaybackStatus,
@@ -39,6 +40,38 @@ export const ENGINE_FRIENDLY_LABELS: Record<TtsProviderId, string> = {
  */
 export function trimTrailingPunctuation(raw: string): string {
   return raw.trim().replace(/[。.!！?？;；]+$/, '');
+}
+
+/**
+ * Formats an unknown error into a concise Chinese reason fragment suitable for inline notices.
+ * Maps `AbortError` to `timeoutLabel` and strips trailing punctuation.
+ */
+export function formatErrorReason(err: unknown, timeoutLabel = '连接超时'): string {
+  if (err instanceof Error && err.name === 'AbortError') {
+    return timeoutLabel;
+  }
+  const raw = err instanceof Error ? err.message : String(err ?? '');
+  return trimTrailingPunctuation(raw) || '网络异常';
+}
+
+/**
+ * Computes the Side Panel status badge for the Cloud TTS mode card from current config.
+ * Matches `CloudTtsProvider.isReady()` so `ready` is true only when URL, model, and required credentials exist.
+ */
+export function getCloudTtsStatusBadge(config: CloudTtsConfig): {
+  ready: boolean;
+  label: string;
+} {
+  if (!config.baseUrl.trim() || !config.model.trim()) {
+    return { ready: false, label: '待配置' };
+  }
+  if (config.apiKey.trim().length > 0) {
+    return { ready: true, label: '已填 Key' };
+  }
+  if (config.presetId === 'custom') {
+    return { ready: true, label: '已配置' };
+  }
+  return { ready: false, label: '待配置' };
 }
 
 /**
@@ -112,8 +145,11 @@ export function createSwitchingNotice(
     };
   }
   if (routingMode === 'cloud-tts') {
-    const label = settings.cloudTts.model || '云端 TTS';
-    return { kind: 'info', text: `正在切换至云端 TTS (${label})…` };
+    const model = settings.cloudTts.model.trim();
+    return {
+      kind: 'info',
+      text: model ? `正在切换至云端 TTS (${model})…` : '正在切换至云端 TTS…',
+    };
   }
   return {
     kind: 'info',
@@ -215,7 +251,8 @@ export function applyProgressTransition(
 
 /**
  * Projects live background model download progress into the active playback snapshot
- * so both Floating Player and Side Panel show real-time download % and clear on completion.
+ * so both Floating Player and Side Panel show real-time download percentages and clear on completion.
+ * Returns `null` when playback is inactive or no download-related notice change is needed.
  */
 export function applyModelStatusToSnapshot(
   prev: PlaybackSnapshot,
@@ -268,9 +305,10 @@ export function applyModelStatusToSnapshot(
       (m) => m.status === 'error' && m.errorMessage,
     );
     if (errored) {
+      const reason = trimTrailingPunctuation(errored.errorMessage ?? '') || '未知错误';
       return withNotice(prev, {
         kind: 'warning',
-        text: `${ENGINE_FRIENDLY_LABELS[errored.id]} 准备失败：${errored.errorMessage}`,
+        text: `${ENGINE_FRIENDLY_LABELS[errored.id]} 准备失败：${reason}`,
       });
     }
 

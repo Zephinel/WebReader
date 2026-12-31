@@ -2,17 +2,33 @@
   "terminology": [
     {
       "prefer": "系统语音",
-      "avoid": ["系统 Web Speech"],
+      "avoid": ["Web Speech", "System Web Speech"],
       "surfaces": ["ui"]
     },
     {
       "prefer": "离线中文 / 离线双语",
-      "avoid": ["端侧中文", "端侧双语", "端侧离线模型"],
+      "avoid": ["端侧", "端侧中文", "端侧双语", "端侧离线"],
       "surfaces": ["ui"]
     },
     {
+      "prefer": "本机加速",
+      "avoid": ["Sidecar"],
+      "surfaces": ["ui"],
+      "caseSensitive": true
+    },
+    {
       "prefer": "接口地址",
-      "avoid": ["LLM Base URL", "接口 URL", "API Key 或端点"],
+      "avoid": ["Base URL", "接口 URL", "API Key 或端点"],
+      "surfaces": ["ui"]
+    },
+    {
+      "prefer": "AI 精筛",
+      "avoid": ["LLM Base URL", "LLM Model", "LLM 返回", "LLM 请求", "LLM 精筛", "LLM 未返回"],
+      "surfaces": ["ui"]
+    },
+    {
+      "prefer": "云端 API",
+      "avoid": ["远程 API"],
       "surfaces": ["ui"]
     }
   ],
@@ -21,6 +37,12 @@
       "id": "no-chinese-paren-period",
       "name": "do not place a Chinese period directly before a closing parenthesis",
       "pattern": "。）",
+      "surfaces": ["ui", "docs"]
+    },
+    {
+      "id": "no-english-paren-period",
+      "name": "do not place a single ASCII period directly before a Chinese closing parenthesis",
+      "pattern": "(?<!\\.\\.)\\.）",
       "surfaces": ["ui", "docs"]
     }
   ],

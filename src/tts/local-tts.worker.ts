@@ -139,7 +139,7 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
             return;
           }
           if (payload.kind !== 'pcm') {
-            throw new Error('Unexpected non-PCM payload from local worker.');
+            throw new Error('离线语音返回了无效音频格式');
           }
           // Copy into a clean standalone ArrayBuffer for zero-copy structured transfer.
           const samples = new Float32Array(payload.samples.length);

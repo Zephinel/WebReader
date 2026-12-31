@@ -465,7 +465,13 @@ export class KokoroBrowserProvider implements TtsProvider {
     }
 
     if (!checked.valid) {
-      throw new Error(`Kokoro 音频输出异常 (${checked.reason ?? 'invalid'})`);
+      const reasonMap: Record<string, string> = {
+        empty: '音频为空',
+        silent: '输出无声',
+        'nan-corrupted': '数据异常',
+      };
+      const reasonLabel = (checked.reason && reasonMap[checked.reason]) || '输出异常';
+      throw new Error(`Kokoro 音频合成异常（${reasonLabel}）`);
     }
 
     return {

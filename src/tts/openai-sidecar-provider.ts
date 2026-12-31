@@ -1,4 +1,4 @@
-import { trimTrailingPunctuation } from '../shared/state-transitions';
+import { formatErrorReason } from '../shared/state-transitions';
 import type { SidecarConfig, SpeechChunk } from '../shared/types';
 import type { AudioPayload, SynthesizeOptions, TtsProvider } from './provider';
 
@@ -64,10 +64,10 @@ export async function testSidecarConnection(
     };
   } catch (err) {
     const latencyMs = Date.now() - startedAt;
-    const reason = trimTrailingPunctuation(err instanceof Error ? err.message : String(err));
+    const reason = formatErrorReason(err, '连接超时');
     return {
       ok: false,
-      message: `无法连接 ${baseUrl}（${reason || '网络不可达'}）`,
+      message: `无法连接 ${baseUrl}（${reason}）`,
       latencyMs,
     };
   } finally {

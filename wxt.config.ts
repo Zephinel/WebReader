@@ -37,8 +37,7 @@ export default defineConfig({
   }),
   manifest: {
     name: 'WebReader',
-    description:
-      'Selectively extract meaningful web content and read it aloud with local Sidecar and on-device TTS.',
+    description: '提取网页正文并朗读，支持离线语音、本机加速与可选云端 TTS。',
     permissions: ['activeTab', 'scripting', 'sidePanel', 'offscreen', 'storage'],
     host_permissions: [
       'http://localhost/*',
@@ -49,7 +48,7 @@ export default defineConfig({
     ],
     optional_host_permissions: ['https://*/*'],
     action: {
-      default_title: 'Open WebReader Side Panel',
+      default_title: '打开 WebReader 侧边栏',
     },
     web_accessible_resources: [
       {

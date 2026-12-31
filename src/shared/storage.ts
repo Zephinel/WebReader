@@ -13,6 +13,8 @@ export type HostPlatform = 'macos' | 'windows' | 'linux';
 /**
  * Detects the host OS safely across browser windows, MV3 service workers, offscreen documents,
  * and Node/Vitest environments so default local Sidecar presets match the user's platform (D-11).
+ * Pass `overrideHint` to classify an explicit platform or user-agent string. Defaults to `'macos'`
+ * when the host platform cannot be identified.
  */
 export function detectHostPlatform(overrideHint?: string): HostPlatform {
   let raw = overrideHint;

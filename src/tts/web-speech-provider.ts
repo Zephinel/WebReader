@@ -24,7 +24,7 @@ function pickVoice(voices: SpeechSynthesisVoice[], lang: ChunkLang): SpeechSynth
  */
 export class WebSpeechProvider implements TtsProvider {
   readonly id = 'web-speech' as const;
-  readonly label = 'System Web Speech';
+  readonly label = '系统语音';
   readonly mode = 'direct' as const;
 
   async isReady(): Promise<boolean> {
@@ -40,7 +40,7 @@ export class WebSpeechProvider implements TtsProvider {
 
       const synth = globalThis.speechSynthesis;
       if (!synth) {
-        reject(new Error('Web Speech API is unavailable in this environment.'));
+        reject(new Error('当前浏览器不支持系统语音朗读'));
         return;
       }
 
@@ -67,7 +67,20 @@ export class WebSpeechProvider implements TtsProvider {
           reject(new DOMException('Aborted', 'AbortError'));
           return;
         }
-        reject(new Error(`Web Speech synthesis error: ${event.error}`));
+        const errorMap: Record<string, string> = {
+          'not-allowed': '浏览器阻止了语音播放',
+          'audio-busy': '音频设备正忙',
+          'audio-hardware': '音频设备不可用',
+          network: '网络异常',
+          'synthesis-unavailable': '语音服务不可用',
+          'synthesis-failed': '语音合成失败',
+          'language-unavailable': '当前语言缺少系统语音包',
+          'voice-unavailable': '当前音色不可用',
+          'text-too-long': '当前段落过长',
+          'invalid-argument': '朗读参数无效',
+        };
+        const reason = errorMap[event.error] ?? '播放失败';
+        reject(new Error(`系统语音朗读出错（${reason}）`));
       };
 
       synth.speak(utterance);

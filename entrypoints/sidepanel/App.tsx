@@ -19,6 +19,7 @@ import {
 import {
   createEmptySnapshot,
   formatEngineStatusLine,
+  getCloudTtsStatusBadge,
 } from '../../src/shared/state-transitions';
 import {
   createRecommendedSettings,
@@ -455,6 +456,7 @@ export function App() {
   };
 
   const activeCloudTtsPreset = createMemo(() => resolveCloudTtsPreset(settings().cloudTts));
+  const cloudTtsStatusBadge = createMemo(() => getCloudTtsStatusBadge(settings().cloudTts));
 
   const activeCloudTtsVoices = createMemo(() => {
     const preset = activeCloudTtsPreset();
@@ -878,13 +880,13 @@ export function App() {
                           class="flex-1 text-left"
                         >
                           <Show when={block.isCode}>
-                            <span class="mr-1.5 rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
-                              CODE
+                            <span class="mr-1.5 rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] text-amber-300">
+                              代码
                             </span>
                           </Show>
                           <Show when={block.isTable}>
-                            <span class="mr-1.5 rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-sky-300">
-                              TABLE
+                            <span class="mr-1.5 rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] text-sky-300">
+                              表格
                             </span>
                           </Show>
                           <Show when={refinement()?.action === 'skip'}>
@@ -1245,19 +1247,12 @@ export function App() {
                   class={[
                     'shrink-0 text-[11px]',
                     {
-                      'text-emerald-400':
-                        settings().cloudTts.apiKey.trim().length > 0 ||
-                        settings().cloudTts.presetId === 'custom',
-                      'text-zinc-500':
-                        settings().cloudTts.apiKey.trim().length === 0 &&
-                        settings().cloudTts.presetId !== 'custom',
+                      'text-emerald-400': cloudTtsStatusBadge().ready,
+                      'text-zinc-500': !cloudTtsStatusBadge().ready,
                     },
                   ]}
                 >
-                  {settings().cloudTts.apiKey.trim().length > 0 ||
-                  settings().cloudTts.presetId === 'custom'
-                    ? '已填 Key'
-                    : '待配置'}
+                  {cloudTtsStatusBadge().label}
                 </span>
               </button>
             </div>
@@ -1295,7 +1290,7 @@ export function App() {
                   <Show when={activeCloudTtsPreset().id === 'custom'}>
                     <label class="block space-y-1">
                       <span class="text-[11px] text-zinc-400">
-                        接口地址（兼容 OpenAI `/v1/audio/speech`）
+                        接口地址（兼容 OpenAI /v1/audio/speech）
                       </span>
                       <input
                         type="text"
@@ -1312,7 +1307,7 @@ export function App() {
                   </Show>
 
                   <label class="block space-y-1">
-                    <span class="text-[11px] text-zinc-400">API Key（仅保存在本地）</span>
+                    <span class="text-[11px] text-zinc-400">API Key（仅保存在本机浏览器）</span>
                     <input
                       type="password"
                       placeholder="sk-..."
@@ -1330,7 +1325,7 @@ export function App() {
                     when={activeCloudTtsPreset().models.length > 0}
                     fallback={
                       <label class="block space-y-1">
-                        <span class="text-[11px] text-zinc-400">模型名称</span>
+                        <span class="text-[11px] text-zinc-400">模型</span>
                         <input
                           type="text"
                           placeholder="例如 qwen-audio-4-tts / kokoro"
@@ -1483,7 +1478,7 @@ export function App() {
                             : activeCloudTtsPreset().id === 'stepfun'
                               ? '输入阶跃星辰音色 ID（如 nuanxinlizi）'
                               : activeCloudTtsPreset().id === 'siliconflow'
-                                ? '输入硅基流动音色 ID（如 anna 或 speech:...）'
+                                ? '输入硅基流动音色 ID（如 anna 或 speech:my-voice）'
                                 : activeCloudTtsPreset().id === 'deepinfra'
                                   ? '输入 DeepInfra 音色 ID（如 zf_xiaoxiao / Vivian）'
                                   : '输入平台音色 ID'
@@ -2216,7 +2211,7 @@ export function App() {
                 {/* 本机加速服务自定义参数 */}
                 <div class="space-y-2 border-t border-zinc-800/70 pt-3">
                   <div class="flex items-center justify-between">
-                    <span class="font-medium text-zinc-300">本机加速服务参数（Sidecar）</span>
+                    <span class="font-medium text-zinc-300">本机加速服务参数</span>
                     <label class="flex cursor-pointer items-center gap-1.5 text-[11px] text-zinc-400">
                       <input
                         type="checkbox"

@@ -111,3 +111,14 @@ Audited UI copy, developer docs, and public doc comments via `/plain-wording`, u
 4. Kept `Sidecar` as an optional parenthetical only in the Advanced settings drawer (`本机加速服务参数（Sidecar）`) and preserved technical terms (`Sidecar`, `Web Speech API`, `on-device`) in developer docs per `plain-wording` surface boundaries.
 5. checks loosened or changed, for line 5 of the acceptance sheet (what waits for the owner, and what the agent records; no base profile was compared with): none
 6. Confirm the unified UI labels in Chrome/Edge and approve merging `feat/cloud-tts` into `main` (default: verify in browser, then merge into `main`).
+
+## 2026-12-31 — Plain-wording two-pass subagent review & final hardening
+
+Ran two independent read-only `/plain-wording` subagent reviews on `feat/cloud-tts`, resolved all 14 findings from pass 1 plus the remaining 1 Medium and 3 Low items from pass 2 (0 High / 0 Medium / 0 Low remaining), and strengthened the wording test fence across all 22 UI files. Ran `scan_wording.py` (0 findings on `docs` and `doc-comments`), `npm run test` (10 test files / 43 tests passed), `npm run typecheck`, `npm run build`, and `npm run check` (all exited 0).
+
+1. Aligned Cloud TTS card badge truth (`getCloudTtsStatusBadge` now strictly matches `CloudTtsProvider.isReady()`), localized `WebSpeechProvider` labels/errors (including `SpeechSynthesisErrorCode` mapping and preventing self-fallback loops), unified `wxt.config.ts` manifest metadata and Side Panel copy (zero `Sidecar`/`Web Speech`/`LLM`/`JSON`/backtick leaks), added `formatErrorReason` for clean `AbortError` and punctuation normalization, aligned `Tier 1`/`Tier 2` research headings and public JSDoc contracts, and upgraded `tests/plain-wording.test.ts` + `plain-wording.json` to scan all 22 UI files (including nested template expressions and `caseSensitive` parity).
+2. Reload `.output/chrome-mv3/` in Chrome/Edge to verify the updated labels, badges, and error messages.
+3. Live Chrome/Edge interactive visual verification, `.github/workflows/docaxioms.yml`, and `origin/main` base comparisons were not run.
+4. Set `"caseSensitive": true` on `"Sidecar"` in `plain-wording.json` so internal `'sidecar'` routing enum literals do not trigger false positives when running `scan_wording.py` directly on TypeScript sources.
+5. checks loosened or changed, for line 5 of the acceptance sheet (what waits for the owner, and what the agent records; no base profile was compared with): none
+6. Confirm the final extension build in Chrome/Edge and approve merging `feat/cloud-tts` into `main` (default: verify in browser, then merge into `main`).

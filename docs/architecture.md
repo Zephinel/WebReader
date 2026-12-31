@@ -7,7 +7,7 @@ Kind: Norm (decided architecture, D-3, D-4, D-6, D-7, D-8, D-9, D-10, D-11) and 
 WebReader uses a **two-stage hybrid extraction pipeline** followed by speech preprocessing (D-3):
 
 1. **Layer 1 — Default local heuristic extraction (`src/extractor/dom-extractor.ts`, implemented):**
-   - Runs `Defuddle` inside the active tab's Content Script. It stamps live DOM blocks (`pre`, `table`, `div[data-tag="paragraph"]`, `div[role="paragraph"]`) with `data-webreader-block` (`blockId`) and O(1) text indices for highlight, auto-scroll, and click-to-jump. Uses single-pass extraction without content-pattern truncation on multi-section wiki/encyclopedia layouts (and safety-retries on truncated pages) and falls back to semantic live-DOM extraction if `Defuddle` returns empty content.
+   - Runs `Defuddle` inside the active tab's Content Script. It stamps live DOM blocks (headings, paragraphs, lists, blockquotes, `pre`, `table`, and paragraph-role `div`s) with `data-webreader-block` (`blockId`) and O(1) text indices for highlight, auto-scroll, and click-to-jump. Uses single-pass extraction without content-pattern truncation on multi-section wiki/encyclopedia layouts (and safety-retries on truncated pages) and falls back to semantic live-DOM extraction if `Defuddle` returns empty content.
 2. **Layer 2 — Optional LLM refinement & spoken rewriting (`src/extractor/llm-refiner.ts`, implemented, D-3, D-8):**
    - Triggered interactively from the Side Panel or automatically after extraction when `settings.llm.autoRefine` is enabled. Interactive `chrome-ai` runs directly in the Side Panel (`APPLY_REFINEMENT`) to keep user activation, while `ollama` and remote APIs run via Background (`REFINE_CONTENT`).
    - Supports three backends behind one contract:

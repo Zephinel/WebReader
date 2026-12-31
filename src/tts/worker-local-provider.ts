@@ -61,7 +61,7 @@ export class WorkerLocalTtsClient {
     };
 
     this.worker.onerror = (err) => {
-      const message = err.message || 'Local TTS worker error';
+      const message = err.message || '离线语音合成线程异常';
       for (const entry of this.pending.values()) {
         entry.reject(new Error(message));
       }

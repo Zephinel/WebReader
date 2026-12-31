@@ -711,7 +711,7 @@ export default defineBackground(() => {
                 cloudJustConfigured
                   ? {
                       kind: 'success',
-                      text: '云端 TTS 已配置完成，点击朗读即可生效',
+                      text: '云端 TTS 已配置完成，点击「开始朗读」即可生效',
                       expiresAt: Date.now() + 2600,
                     }
                   : null,
