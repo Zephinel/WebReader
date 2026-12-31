@@ -4,13 +4,13 @@ This card says what is active, what is next and what is not verified. The [log](
 
 ## Active
 
-Phase 4 opt-in Cloud TTS (`D-10`), cross-platform Windows/Linux Sidecar support (`D-11`), and `/plain-wording` copy/doc unification with automated wording guardrails are built on `feat/cloud-tts`.
+Phase 4 opt-in Cloud TTS (`D-10`), cross-platform Windows/Linux Sidecar support (`D-11`), `/plain-wording` unification with guardrails, `D-12` development compatibility policy, and the third docaxioms gardening audit are merged into `main`.
 
 ## Next
 
-Owner reloads `.output/chrome-mv3/` in Chrome or Edge, spot-checks the unified UI labels, Cloud TTS providers, and **本机加速** presets, then confirms merging `feat/cloud-tts` into `main`.
+Confirm the open `D-10` SiliconFlow preset note (`fnlp/MOSS-TTSD-v0.5` vs `IndexTTS-2`) and choose the next post-MVP feature or release milestone.
 
 ## Not verified
 
-- Verified: `npm run test`, `npm run typecheck`, `npm run build`, `npm run check`, `plain-wording` scanner, and owner live test of DashScope `qwen3-tts-flash`.
+- Verified: `npm run test`, `npm run typecheck`, `npm run build`, `npm run check`, `plain-wording` scanner, and owner live Chrome checks of DashScope (`qwen3-tts-flash`, `qwen-audio-4-tts`) and Side Panel UI.
 - Not run: live Chrome tests for SiliconFlow, DeepInfra, Fish Audio, and StepFun API keys (require credentials). Live Windows Chrome/Edge + `Kokoro-FastAPI`, `.github/workflows/docaxioms.yml`, and `origin/main` comparisons were not run.

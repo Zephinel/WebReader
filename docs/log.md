@@ -126,3 +126,16 @@ Ran two independent read-only `/plain-wording` subagent reviews on `feat/cloud-t
 ## 2026-12-31 — Recorded development compatibility policy (D-12)
 
 Recorded owner decision D-12 (no backward-compatibility shims or automatic migrations for old settings/model IDs during active development) in `docs/governance.md#compatibility-policy` and `docs/decisions.md`. Ran `scan_wording.py` (0 findings on `docs`) and `npm run check` (exited 0); no code tests needed re-running because only documentation changed, and `origin/main` base comparisons were not run (no remote yet).
+
+## 2026-12-31 — Docaxioms gardening audit #3 & merge of `feat/cloud-tts` into `main`
+
+Ran a read-only gardening audit (`docaxioms/GARDEN.md` Steps 1–5) across all 5 K3 descriptions and `CURRENT.md`, fixed all 5 findings, verified `scan_wording.py`, `npm run test` (10 test files / 43 tests passed), `npm run typecheck`, `npm run build`, `npx --no-install docaxioms impact`, and `npm run check` (all exited 0), and merged `feat/cloud-tts` into `main` with owner approval.
+
+Garden: 5 K3 descriptions and the stage card; 5 findings (plus 1 D-10 SiliconFlow preset discrepancy reported to owner); by the agent, in a read-only session
+
+1. Audited `AGENTS.md`, `docs/README.md`, `docs/governance.md`, `docs/architecture.md`, `docs/product.md`, and `CURRENT.md` in a separate read-only `research` subagent session (5 findings: 1 False, 3 Stale, 1 Duplicated; plus 1 `D-10` SiliconFlow preset discrepancy), fixed all 4 findings in `docs/architecture.md` and 1 in `CURRENT.md`, and merged `feat/cloud-tts` (Cloud TTS `D-10`, Windows Sidecar `D-11`, `/plain-wording` unification, `D-12`, and Side Panel select styling) into `main`.
+2. Spot-check `docs/architecture.md`, `CURRENT.md`, and `docs/log.md`, and confirm the `D-10` SiliconFlow preset record on line 6.
+3. Live Chrome tests for SiliconFlow, DeepInfra, Fish Audio, and StepFun API keys, live Windows Chrome/Edge + `Kokoro-FastAPI` execution, `.github/workflows/docaxioms.yml`, and `origin/main` base comparisons were not run (no remote configured yet).
+4. Kept `D-10` untouched during gardening per `docaxioms/GARDEN.md` rather than silently rewriting an active owner decision to match `fnlp/MOSS-TTSD-v0.5`.
+5. checks loosened or changed, for line 5 of the acceptance sheet (what waits for the owner, and what the agent records; no base profile was compared with): none
+6. Confirm whether to record an owner decision updating `D-10`'s SiliconFlow preset list from `IndexTTS-2` to `fnlp/MOSS-TTSD-v0.5` (default: record the update in `docs/decisions.md` since `docs.siliconflow.com` officially documents `fnlp/MOSS-TTSD-v0.5`, or restore `IndexTTS-2` if preferred).

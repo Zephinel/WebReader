@@ -22,12 +22,12 @@ WebReader uses a **two-stage hybrid extraction pipeline** followed by speech pre
 
 WebReader defines a unified `TtsProvider` contract so speech engines can be routed automatically or switched manually without changing the playback or UI layers (D-4):
 
-- **Core interface (`src/tts/provider.ts`, implemented):** `TtsProvider` supports audio synthesis returning encoded audio or raw Float32 PCM (`mode: 'audio'`), native direct playback (`mode: 'direct'`), and optional on-device weight lifecycle hooks (`getModelStatus`, `downloadModel`, `clearModelCache`). `TtsRouter` resolves each chunk across Tiers 1–3 and triggers background model download with immediate Web Speech fallback when an uncached on-device engine is explicitly selected.
+- **Core interface (`src/tts/provider.ts`, implemented):** `TtsProvider` supports audio synthesis returning encoded audio or raw Float32 PCM (`mode: 'audio'`), native direct playback (`mode: 'direct'`), and optional on-device weight lifecycle hooks (`getModelStatus`, `downloadModel`, `clearModelCache`). `TtsRouter` resolves each chunk across local Tiers 1–3 or explicit opt-in `cloud-tts`, triggering background downloads with Web Speech fallback for uncached on-device engines.
 - **Streaming audio queue (`src/tts/audio-queue.ts`, implemented):** Synthesizes sentence 0 alone first for minimal time-to-first-audio (TTFA) and emits `playing` as soon as Web Audio output starts. Plays encoded audio (`decodeAudioData`) and Float32 PCM (`AudioContext.createBuffer`), while serially prefetching (`concurrency = 1`, `prefetchAhead = 2`) to prevent GPU/WASM contention.
 - **Model cache manager (`src/tts/model-cache.ts`, implemented):** Persists on-device weights in OPFS (`webreader-models/`) with Cache API fallback and streams downloads with progress callbacks. Inspects and clears both OPFS and Transformers.js / Kokoro Cache API stores (`transformers-cache`, `kokoro-voices`).
 - **Three-tier local stack + opt-in Cloud TTS (D-4, D-10, D-11):**
-  1. **Tier 1 — Local Sidecar / Remote OpenAI-compatible `/v1/audio/speech` (`src/tts/openai-sidecar-provider.ts`, implemented):**
-     - Supports local open-weight models across platforms (D-11): Apple Silicon `mlx-audio` (`127.0.0.1:8000/v1`, `mlx-community/Kokoro-82M-bf16` or `Qwen3-TTS-0.6B`), Windows/Linux `Kokoro-FastAPI` (`127.0.0.1:8880/v1`, `kokoro`, via `scripts/start-sidecar-windows.ps1`), and CUDA `Qwen3-TTS` (`127.0.0.1:8000/v1`). Also supports `OmniVoice`, `VoxCPM2`, and remote OpenAI-compatible TTS endpoints.
+  1. **Tier 1 — Local Sidecar OpenAI-compatible `/v1/audio/speech` (`src/tts/openai-sidecar-provider.ts`, implemented):**
+     - Supports local open-weight models across platforms using the OS-aware presets in [Build toolchain and UI stack](#build-toolchain-and-ui-stack) (`mlx-audio`, `Kokoro-FastAPI`, CUDA `Qwen3-TTS`, `OmniVoice`, `VoxCPM2`, D-11). Remote HTTPS OpenAI-compatible gateways belong to Opt-in Cloud TTS (`custom` preset) so optional host permissions are requested per origin.
      - Health-checked (1.5 s timeout, cached 60 s, invalidated on playback start) and auto-swaps Mandarin Kokoro voices to `af_heart` on pure English chunks. Attaches `lang_code` (`z` / `a`) for `mlx-audio` Kokoro models while keeping clean OpenAI payloads for `Kokoro-FastAPI`. In `auto` mode, an unreachable Sidecar falls through to Tier 2 then Tier 3. In explicit `sidecar` mode, it falls back directly to Tier 3 (`web-speech`) with a notice.
   2. **Tier 2 — Built-in browser on-device engines (implemented, Phase 2):**
      - **`mili-tts` (`src/tts/mili-tts-provider.ts`, WASM + GGUF):** Bundles Apache-2.0 `mili_web` WASM runtime under `public/mili/` for MV3 CSP compliance. Downloads `mili-yomi-zh-q4_1.gguf` (~1.9 MB) and `mili-tts-zh-{suqing,linxi,luchuan}-q8_0.gguf` (~4.8 MB) on demand into OPFS/Cache API. Preferred automatically for Mandarin Chinese (`lang === 'zh'`).
@@ -50,7 +50,7 @@ Chromium Manifest V3 enforces strict separation of responsibilities across four 
 ## Key MV3 constraints to enforce
 
 - `manifest.json` must declare `'wasm-unsafe-eval'` in `content_security_policy.extension_pages` and package all executable WASM/JS glue (`public/mili/`, `/ort/`) locally inside the extension, while downloading only data weights (`.gguf`, `.onnx`, `.bin`) on demand.
-- Audio playback and model inference must never live in the ephemeral MV3 Service Worker. All audio and inference run in the Offscreen Document (with WASM/WebGPU inside its Module Web Worker), and progress events carry `tabId` so SW restarts preserve status updates.
+- Reading playback audio and TTS or background `autoRefine` inference must never live in the ephemeral MV3 Service Worker. They run in the Offscreen Document (with WASM/WebGPU inside its Module Web Worker), while interactive `chrome-ai` and Cloud TTS preview audio run in the Side Panel `Window`. Progress events carry `tabId` so SW restarts preserve status updates.
 
 ## Build toolchain and UI stack
 
