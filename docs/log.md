@@ -206,3 +206,7 @@ Owner accepted all delivered items in `docs/plan.md` (Phases 0–4 and Windows/L
 ## 2027-01-01 — docaxioms 0.1.0-alpha.8
 
 Updated docaxioms from `0.1.0-alpha.7` to `0.1.0-alpha.8` with `npx --no-install docaxioms update`: `GUIDE.md`, `GARDEN.md`, their digests and the pinned version changed; the axioms and the profile keys did not. Ran `npx --no-install docaxioms check --require-base` against `origin/main`, `npm run test` and `npm run typecheck` (all exited 0). The audit that `docaxioms garden` now reports as due was not run: earlier `Garden:` lines name no documents, so all 6 documents count as due.
+
+## 2027-01-01 — CI checkout for the SHA-256 repository
+
+Changed `actions/checkout` from `v4` to `v7` in `.github/workflows/docaxioms.yml`. The repository uses SHA-256 object IDs, and the first CI run failed at checkout because `v4` always initializes a SHA-1 repository. The result of the workflow with `v7` was not known when this entry was committed.
