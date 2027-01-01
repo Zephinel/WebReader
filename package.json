@@ -28,5 +28,6 @@
     "@uzen/kokoro-js": "^1.2.4",
     "defuddle": "^0.19.13",
     "solid-js": "^2.0.6"
-  }
+  },
+  "license": "MIT"
 }

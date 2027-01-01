@@ -234,3 +234,7 @@ Added `README.md` and `README.zh.md` with screenshots in `docs/screenshots/`. Th
 ## 2027-01-01 — Local-only Docker command and highlight for bare containers
 
 The quick-start command in the Side Panel publishes the `Kokoro-FastAPI` port on `127.0.0.1` only, as `scripts/start-sidecar-windows.ps1` does. Text in a bare `div`, `section` or similar container was read but not highlighted or clickable, because only standard block tags were indexed; `src/extractor/dom-extractor.ts` now matches it back to its container. Added a case in `tests/dom-extractor.test.ts` that fails against the earlier code. Ran `npm run test`, `npm run typecheck`, `npm run build` and `npx --no-install docaxioms check --require-base` (all exited 0), and saw the highlight on a bare byline in headless Chrome. The Docker command was not run.
+
+## 2027-01-01 — MIT licence
+
+The owner chose the MIT licence (D-16). Added `LICENSE` and the `license` field in `package.json`, and updated both READMEs and [Governance](governance.md#licence).

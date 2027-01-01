@@ -100,4 +100,4 @@ docker run --gpus all -p 127.0.0.1:8880:8880 ghcr.io/remsky/kokoro-fastapi-gpu:l
 
 ## 许可证
 
-本项目还没有选定许可证。内置的 `mili_web` 运行时来自 [mili-tts](https://github.com/kevinzhow/mili-tts)，使用 Apache-2.0 许可证（[声明](public/mili/NOTICE.txt)）。
+[MIT](LICENSE)。内置的 `mili_web` 运行时来自 [mili-tts](https://github.com/kevinzhow/mili-tts)，使用 Apache-2.0 许可证（[声明](public/mili/NOTICE.txt)）。

@@ -100,4 +100,4 @@ Coding agents start with [`AGENTS.md`](AGENTS.md). Report a problem in [Issues](
 
 ## Licence
 
-This project has no licence yet. The bundled `mili_web` runtime is from [mili-tts](https://github.com/kevinzhow/mili-tts) under Apache-2.0 ([notice](public/mili/NOTICE.txt)).
+[MIT](LICENSE). The bundled `mili_web` runtime is from [mili-tts](https://github.com/kevinzhow/mili-tts) under Apache-2.0 ([notice](public/mili/NOTICE.txt)).
