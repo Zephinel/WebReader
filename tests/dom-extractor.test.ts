@@ -153,6 +153,128 @@ describe('dom-extractor', () => {
     const second = extractReadableDocumentWithElements(document);
     expect(second.document.blocks.map((b) => b.id)).toEqual(first.document.blocks.map((b) => b.id));
   });
+
+  it('reads text that sits beside blocks without a tag of its own', () => {
+    const long = [
+      '网页很少只有正文。菜单、侧边栏、相关链接和评论围在文章四周，如果全部念出来，听的人很快就会累。',
+      '第一步是找到正文。阅读器保留标题、段落、列表和引用，页面上的其他内容原样不动，不会被改写。',
+    ];
+    document.title = 'Loose text';
+    document.body.innerHTML = `
+      <main><article>
+        <h1>浏览器怎样把网页读出来</h1>
+        <p>${long[0]}</p>
+        直接写在文章里的<b>一句话</b>。
+        <div>段落前面的引导语。<p>同一个容器里的段落。</p>段落后面的补充说明。</div>
+        <blockquote>引用开头的文字。<p>引用里面的段落。</p></blockquote>
+        <ul><li>列表项开头的文字。<p>列表项里面的段落。</p></li><li>普通的列表项文字。</li></ul>
+        <div>| <p>分隔符旁边的段落。</p> ·</div>
+        <table><tr><td>第一格文字</td><td>第二格文字</td></tr><tr><td>第三格</td><td>第四格</td></tr></table>
+        <p>${long[1]}</p>
+      </article></main>`;
+    const before = document.body.innerHTML.replace(/ data-webreader-block="[^"]*"/g, '');
+
+    const result = extractReadableDocument(document);
+    expect(result.blocks.filter((b) => !/^h\d$/.test(b.tag)).map((b) => b.text)).toEqual([
+      long[0],
+      // Defuddle unwraps the `div` first, so two neighbouring loose texts arrive as one.
+      '直接写在文章里的一句话。段落前面的引导语。',
+      '同一个容器里的段落。',
+      '段落后面的补充说明。',
+      '引用开头的文字。',
+      '引用里面的段落。',
+      '列表项开头的文字。',
+      '列表项里面的段落。',
+      '普通的列表项文字。',
+      '分隔符旁边的段落。',
+      '第一格文字 | 第二格文字；第三格 | 第四格',
+      long[1],
+    ]);
+    // The page itself only gains block IDs.
+    expect(document.body.innerHTML.replace(/ data-webreader-block="[^"]*"/g, '')).toBe(before);
+  });
+
+  it('reads pages that separate paragraphs with double line breaks', () => {
+    const lines = [1, 2, 3, 4].map(
+      (n) => `老式网页的第 ${n} 段文字，只用换行标签分段，没有任何段落标签，所以以前整篇都会被漏掉。`,
+    );
+    document.title = 'Line breaks';
+    document.body.innerHTML = `<main><article><h1>用换行分段的网页</h1>${lines.join('<br><br>')}</article></main>`;
+    const texts = extractReadableDocument(document).blocks.map((b) => b.text);
+    expect(texts.filter((text) => text.startsWith('老式网页'))).toEqual(lines);
+
+    // The same text in a layout table, inside one `<font>`, with a quote in the middle.
+    const quote = '<blockquote>夹在中间的一段引用文字。</blockquote>';
+    document.body.innerHTML = `<table><tr><td><font>${lines.slice(0, 2).join('<br><br>')}${quote}${lines.slice(2).join('<br><br>')}</font></td></tr></table>`;
+    const inFont = extractReadableDocument(document).blocks.map((b) => b.text);
+    expect(inFont.slice(-5)).toEqual([...lines.slice(0, 2), '夹在中间的一段引用文字。', ...lines.slice(2)]);
+  });
+
+  it('keeps a heading whose text also appears in a skipped widget', () => {
+    document.title = 'Same text';
+    document.body.innerHTML = `
+      <main><article>
+        <h1>雨伞的种类和历史</h1>
+        <dl class="basicInfo_x"><dt>概念雨伞</dt><dd>一种还在设计阶段的雨伞，没有批量生产。</dd></dl>
+        <p>网页很少只有正文。菜单、侧边栏、相关链接和评论围在文章四周，如果全部念出来，听的人很快就会累。</p>
+        <h3>概念雨伞</h3>
+        <p>第一步是找到正文。阅读器保留标题、段落、列表和引用，页面上的其他内容原样不动，不会被改写。</p>
+      </article></main>`;
+    const { document: result, elements } = extractReadableDocumentWithElements(document);
+    const same = result.blocks.filter((b) => b.text === '概念雨伞');
+    expect(same.map((b) => elements.get(b.id)?.tagName)).toEqual(['H3']);
+    expect(result.blocks.some((b) => b.text.startsWith('一种还在设计阶段'))).toBe(false);
+  });
+
+  it('reads short lists with an introduction, definition lists and captions', () => {
+    const long = [
+      '网页很少只有正文。菜单、侧边栏、相关链接和评论围在文章四周，如果全部念出来，听的人很快就会累。',
+      '第一步是找到正文。阅读器保留标题、段落、列表和引用，页面上的其他内容原样不动，不会被改写。',
+    ];
+    document.title = 'Lists';
+    document.body.innerHTML = `
+      <main><article>
+        <h1>出门之前要准备什么</h1>
+        <div><dl><dt>作者</dt><dd>示例编辑部</dd></dl></div>
+        <p>${long[0]}</p>
+        <div>需要准备：<ul><li>雨伞</li><li>纸质地图</li></ul></div>
+        <p>You also need:</p><div><ol><li>Warm coat</li><li>Water</li></ol></div>
+        <dl><dt>雨伞</dt><dd>挡雨用的工具。</dd><dt>防水</dt><dd>是</dd><dt>可折叠</dt><dd>是</dd></dl>
+        <dl><dt>重量</dt><dd>三百克</dd></dl>
+        <figure><img src="/a.png" width="800" height="600"><figcaption>山路上的休息点。</figcaption></figure>
+        <figure><img src="/b.png" width="800" height="600"><figcaption>傍晚的山路，当时刚下过一场大雨。</figcaption></figure>
+        <p>${long[1]}</p>
+        <div>分享到：<ul><li>微信</li><li>微博</li></ul></div>
+      </article></main>`;
+
+    const { document: result, elements } = extractReadableDocumentWithElements(document);
+    const read = result.blocks.filter((b) => !/^h\d$/.test(b.tag));
+    expect(read.map((b) => b.text)).toEqual([
+      long[0],
+      '需要准备：',
+      '雨伞',
+      '纸质地图',
+      'You also need:',
+      'Warm coat',
+      'Water',
+      '雨伞',
+      '挡雨用的工具。',
+      '防水',
+      '是',
+      '可折叠',
+      '是',
+      '重量',
+      '三百克',
+      '山路上的休息点。',
+      '傍晚的山路，当时刚下过一场大雨。',
+      long[1],
+    ]);
+    // Everything except the untagged introduction can be highlighted, each on its own element.
+    const anchored = read.filter((b) => b.text !== '需要准备：').map((b) => elements.get(b.id));
+    expect(anchored).not.toContain(undefined);
+    expect(new Set(anchored).size).toBe(anchored.length);
+    expect(elements.get(read.find((b) => b.text === '山路上的休息点。')!.id)?.tagName).toBe('FIGCAPTION');
+  });
 });
 
 function tIncludes(haystack: string, needle: string): boolean {

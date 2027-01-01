@@ -238,3 +238,16 @@ The quick-start command in the Side Panel publishes the `Kokoro-FastAPI` port on
 ## 2027-01-01 — MIT licence
 
 The owner chose the MIT licence (D-16). Added `LICENSE` and the `license` field in `package.json`, and updated both READMEs and [Governance](governance.md#licence).
+
+## 2027-01-01 — Text that was skipped
+
+The owner asked to read text that extraction skipped. Causes, all fixed in `src/extractor/dom-extractor.ts`:
+
+- Text beside blocks without a tag of its own, and pages that separate paragraphs with `<br><br>`, never became a block. It is now read, but not highlighted.
+- Definition lists and figure captions were not in the block selector.
+- `Defuddle` deletes short lists near the start or end as byline metadata. It recognises an introduction only by an ASCII colon, so Chinese pages lost more. It deletes short definition lists in the same way; they are now kept unless a term names an author or a date. It also deletes a figure whose caption has fewer than 10 characters.
+- A heading was dropped when a skipped widget held the same text.
+
+Encyclopedia fact boxes, and lists after "Share:" or "Tags:", stay skipped. Added four cases in `tests/dom-extractor.test.ts`, three of which fail against the earlier code; the fourth guards the heading case, which definition lists would have made common. Compared the earlier and new output in headless Chrome on six live pages: no page lost text except two duplicates, Baidu Baike gained seven body paragraphs, and a Paul Graham essay went from one block to 235. Ran `npm run test`, `npm run typecheck`, `npm run build` and `npx --no-install docaxioms check --require-base` (all exited 0). Real voices were not tried.
+
+Found and not fixed: MDN articles are not read, because a wrapper class that contains `sidebars` matches the widget rule.

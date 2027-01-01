@@ -5,7 +5,7 @@ import type { ReadableBlock, ReadableDocument, UiLocale } from '../shared/types'
 export const BLOCK_ATTR = 'data-webreader-block';
 
 const LIVE_BLOCK_SELECTOR =
-  'h1, h2, h3, h4, h5, h6, p, li, blockquote, pre, table, div[data-tag="paragraph"], div[role="paragraph"], div[data-testid^="paragraph"]';
+  'h1, h2, h3, h4, h5, h6, p, li, dt, dd, figcaption, blockquote, pre, table, div[data-tag="paragraph"], div[role="paragraph"], div[data-testid^="paragraph"]';
 const NOISE_TAGS = new Set(['NAV', 'HEADER', 'FOOTER', 'ASIDE', 'SCRIPT', 'STYLE', 'NOSCRIPT']);
 
 // Pure video durations (01:12, 01:07:04), bare numbers/counters, or common page widget labels
@@ -17,7 +17,7 @@ const AUTHOR_BADGE_RE = /(自媒体人|专栏作家|漫评人|影评人|认证�
 const UI_BOILERPLATE_RE =
   /^(中文|英文|English|简体中文|繁體中文|收起|展开|查看更多|查看全部|展开\d+个.*|订阅更新|播报|编辑|讨论|上传视频|分享|分享你的世界.*|点赞|收藏|转发|评论|登录|注册|关注|举报|返回顶部|秒懂TA|秒懂百科|相关星图|词条统计|作品与内容|创作与版权|衍生与跨媒体内容|角色与机体)$/i;
 const WIDGET_CLASS_RE =
-  /(carousel|swiper|slider|video-?card|miaodong|second-?know|lemma-?nav|catalog|breadcrumb|toolbar|share-?bar|recommend|related|ad-?banner|promo|side-?content|side-?bar|sidebar|right-?col|tashuo|summary-?pic|album-?wrap|lemma-?summary-?pic|star-?map)/i;
+  /(carousel|swiper|slider|video-?card|miaodong|second-?know|lemma-?nav|catalog|breadcrumb|toolbar|share-?bar|recommend|related|ad-?banner|promo|side-?content|side-?bar|sidebar|right-?col|tashuo|summary-?pic|album-?wrap|lemma-?summary-?pic|star-?map|basic-?info)/i;
 
 function normalizeText(raw: string): string {
   return raw
@@ -36,6 +36,12 @@ function normalizeText(raw: string): string {
 
 function compactMatchKey(text: string): string {
   return text.replace(/\s+/g, '');
+}
+
+/** One character is enough only for a term or a definition, such as "是". */
+function isTooShort(el: Element, text: string): boolean {
+  if (el.tagName === 'DT' || el.tagName === 'DD') return !/[\p{L}\p{N}]/u.test(text);
+  return text.length < 2;
 }
 
 function extractBlockText(el: Element): string {
@@ -151,12 +157,16 @@ export function isNoisyBlockText(text: string, tag: string): boolean {
  * Drops carousel/swiper duplicate clones and repeated short boilerplate labels while
  * preserving genuine article paragraphs.
  */
-function deduplicateAndFilterBlocks(blocks: ReadableBlock[]): ReadableBlock[] {
+function deduplicateAndFilterBlocks(
+  blocks: ReadableBlock[],
+  keepShort: ReadonlySet<string> = new Set(),
+): ReadableBlock[] {
   const seenShort = new Set<string>();
   const result: ReadableBlock[] = [];
 
   for (const block of blocks) {
-    if (!block.isCode && !block.isTable && isNoisyBlockText(block.text, block.tag)) {
+    const mayBeLabel = !block.isCode && !block.isTable && !keepShort.has(block.id);
+    if (mayBeLabel && isNoisyBlockText(block.text, block.tag)) {
       continue;
     }
 
@@ -166,7 +176,7 @@ function deduplicateAndFilterBlocks(blocks: ReadableBlock[]): ReadableBlock[] {
     }
 
     // Deduplicate repeated short card titles / carousel items (<= 45 chars) anywhere in the page.
-    if (!block.isCode && !block.isTable && block.text.length <= 45) {
+    if (mayBeLabel && block.text.length <= 45) {
       if (seenShort.has(block.text)) continue;
       seenShort.add(block.text);
     }
@@ -237,7 +247,7 @@ export function tagLiveBlocks(doc: Document): LiveBlockIndex {
 
   for (const el of leaves) {
     const text = extractBlockText(el);
-    if (text.length < 2) continue;
+    if (isTooShort(el, text)) continue;
 
     let id = el.getAttribute(BLOCK_ATTR);
     if (!id) {
@@ -287,7 +297,7 @@ function matchBlockIdByText(
   return null;
 }
 
-const LOOSE_TEXT_SELECTOR = 'div, section, address, dd, dt, span';
+const LOOSE_TEXT_SELECTOR = 'div, section, address, span';
 
 interface LooseTextIndex {
   byKey: Map<string, Element[]>;
@@ -351,6 +361,141 @@ function tagLooseTextBlock(
   return id;
 }
 
+// Defuddle returns a bare `<td>` when the article sits in a layout table.
+const LOOSE_RUN_PARENTS = new Set(
+  'ARTICLE MAIN SECTION DIV FIGURE BLOCKQUOTE LI DT DD FIGCAPTION TD'.split(' '),
+);
+const INLINE_TAGS = new Set(
+  'A ABBR B BDI BDO BR CITE CODE DEL DFN EM FONT I INS KBD MARK Q S SAMP SMALL SPAN STRONG SUB SUP TIME U VAR WBR'.split(
+    ' ',
+  ),
+);
+
+/**
+ * Wraps text that sits next to blocks without a tag of its own in `<p>`, so that it is read too.
+ * Two `<br>` in a row end a paragraph. Runs on Defuddle's detached output, never on the live page.
+ */
+function wrapLooseText(root: DocumentFragment | Element, doc: Document): void {
+  let run: Node[] = [];
+  let lastWasBreak = false;
+
+  const flush = () => {
+    const first = run[0];
+    if (first && /[\p{L}\p{N}]/u.test(run.map((node) => node.textContent ?? '').join(''))) {
+      const paragraph = doc.createElement('p');
+      root.insertBefore(paragraph, first);
+      paragraph.append(...run);
+    }
+    run = [];
+    lastWasBreak = false;
+  };
+
+  for (const node of Array.from(root.childNodes)) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      if (node.textContent?.trim()) lastWasBreak = false;
+      run.push(node);
+      continue;
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) continue;
+    const el = node as Element;
+    if (INLINE_TAGS.has(el.tagName) && !el.querySelector(LIVE_BLOCK_SELECTOR)) {
+      const isBreak = el.tagName === 'BR';
+      if (isBreak && lastWasBreak) {
+        flush();
+        continue;
+      }
+      run.push(el);
+      lastWasBreak = isBreak;
+      continue;
+    }
+    flush();
+    // An inline tag gets here only when it holds blocks, such as a `<font>` around a whole article.
+    if (!LOOSE_RUN_PARENTS.has(el.tagName) && !INLINE_TAGS.has(el.tagName)) {
+      // Lists hold no text of their own, but their items can.
+      if (el.tagName === 'UL' || el.tagName === 'OL' || el.tagName === 'DL') {
+        for (const item of Array.from(el.children)) {
+          if (hasOwnBlocks(item)) wrapLooseText(item, doc);
+        }
+      }
+      continue;
+    }
+    // A quote or list item without inner blocks is read as one block already.
+    if (!el.matches(LIVE_BLOCK_SELECTOR) || hasOwnBlocks(el)) wrapLooseText(el, doc);
+  }
+  flush();
+}
+
+/** True when `findLeafCandidates` drops `el` in favour of the blocks inside it. */
+function hasOwnBlocks(el: Element): boolean {
+  return Array.from(el.querySelectorAll(LIVE_BLOCK_SELECTOR)).some((block) => block.tagName !== 'LI');
+}
+
+const WIDGET_INTRO_RE = /^(分享|标签|关注|相关|推荐阅读|分类|share|tags?\b|follow|related|categor|filed)/i;
+
+/** True when the text just before `list` ends with a colon, as in "You need:". */
+function isIntroducedList(list: Element): boolean {
+  let from = list;
+  for (;;) {
+    let intro = '';
+    for (let prev = from.previousSibling; prev; prev = prev.previousSibling) {
+      const isElement = prev.nodeType === Node.ELEMENT_NODE;
+      if (!isElement && prev.nodeType !== Node.TEXT_NODE) continue;
+      const isBlock = isElement && !INLINE_TAGS.has((prev as Element).tagName);
+      if (isBlock && intro.trim()) break;
+      intro = (prev.textContent ?? '') + intro;
+      if (isBlock && intro.trim()) break;
+    }
+    intro = intro.trim();
+    if (intro) return /[:：]$/.test(intro) && !WIDGET_INTRO_RE.test(intro);
+    const parent = from.parentElement;
+    if (!parent || (parent.tagName !== 'DIV' && parent.tagName !== 'SECTION')) return false;
+    from = parent;
+  }
+}
+
+const BYLINE_TERM_RE =
+  /\b(authors?|written|published|posted|updated|date|name|twitter|read|reading)\b|作者|日期|时间|发布|更新|编辑|来源/i;
+
+/** True for a definition list whose terms do not look like an article's author or date. */
+function isContentDefinitionList(list: Element): boolean {
+  if (list.tagName !== 'DL' || list.querySelector('time')) return false;
+  const terms = Array.from(list.querySelectorAll('dt'), (term) => term.textContent?.trim() ?? '');
+  return terms.some(Boolean) && !terms.some((term) => BYLINE_TERM_RE.test(term));
+}
+
+/**
+ * Defuddle deletes a short list near the start or end as byline metadata, unless the element before
+ * it ends with ":" or an item ends with ".". It misses an introduction without a tag and Chinese
+ * punctuation, so put a lone ":" paragraph, which is too short to become a block, before such lists.
+ */
+function protectContentLists(cloned: Document): void {
+  for (const list of cloned.querySelectorAll('ul, ol, dl')) {
+    if (list.closest('li, td, th')) continue;
+    const hasSentence = Array.from(list.children).some((item) =>
+      /[。！？]$/.test(item.textContent?.trim() ?? ''),
+    );
+    if (!hasSentence && !isIntroducedList(list) && !isContentDefinitionList(list)) continue;
+    const marker = cloned.createElement('p');
+    marker.textContent = ':';
+    list.before(marker);
+  }
+}
+
+/**
+ * Defuddle deletes a figure whose caption has fewer than 10 characters, which is common in Chinese,
+ * so move such a caption into a paragraph after the figure.
+ */
+function protectShortCaptions(cloned: Document): void {
+  for (const caption of cloned.querySelectorAll('figure > figcaption')) {
+    const text = caption.textContent?.trim() ?? '';
+    if (!text || text.length >= 10) continue;
+    const paragraph = cloned.createElement('p');
+    paragraph.textContent = text;
+    caption.parentElement?.after(paragraph);
+    caption.remove();
+  }
+}
+
 function parseCleanedHtml(
   html: string,
   doc: Document,
@@ -359,10 +504,12 @@ function parseCleanedHtml(
   const template = doc.createElement('template');
   template.innerHTML = html;
   const root = template.content;
+  wrapLooseText(root, doc);
   const nodes = findLeafCandidates(Array.from(root.querySelectorAll(LIVE_BLOCK_SELECTOR)));
 
   const blocks: ReadableBlock[] = [];
   const usedIds = new Set<string>();
+  const keepShort = new Set<string>();
   const templateNoiseCache = new WeakMap<Element, boolean>();
   const liveNoiseCache = new WeakMap<Element, boolean>();
   let fallbackCounter = 0;
@@ -372,7 +519,7 @@ function parseCleanedHtml(
   for (const node of nodes) {
     if (isInsideNoise(node, false, 0, templateNoiseCache)) continue;
     const text = extractBlockText(node);
-    if (text.length < 2) continue;
+    if (isTooShort(node, text)) continue;
 
     let id = node.getAttribute(BLOCK_ATTR);
     if (!id || !liveIndex.byId.has(id) || usedIds.has(id)) {
@@ -381,7 +528,9 @@ function parseCleanedHtml(
 
     // If matched to a live DOM element that sits inside a noise/widget container or narrow right rail, drop it.
     const liveEntry = id ? liveIndex.byId.get(id) : undefined;
-    if (liveEntry && isInsideNoise(liveEntry.el, true, viewportWidth, liveNoiseCache)) {
+    if (id && liveEntry && isInsideNoise(liveEntry.el, true, viewportWidth, liveNoiseCache)) {
+      // Later text that is the same must match its own element, not this one.
+      usedIds.add(id);
       continue;
     }
 
@@ -395,6 +544,12 @@ function parseCleanedHtml(
     }
     usedIds.add(id);
 
+    // A term, a definition or an item of an introduced list can be one word, and can repeat.
+    const list = node.tagName === 'LI' ? node.parentElement : null;
+    if (node.tagName === 'DT' || node.tagName === 'DD' || (list && isIntroducedList(list))) {
+      keepShort.add(id);
+    }
+
     blocks.push({
       id,
       tag: node.tagName.toLowerCase(),
@@ -404,7 +559,7 @@ function parseCleanedHtml(
     });
   }
 
-  return deduplicateAndFilterBlocks(blocks);
+  return deduplicateAndFilterBlocks(blocks, keepShort);
 }
 
 function fallbackExtractFromLiveDom(liveIndex: LiveBlockIndex): ReadableBlock[] {
@@ -448,6 +603,8 @@ function cloneSanitizedForDefuddle(doc: Document): Document {
   for (let i = 0; i < junk.length; i += 1) {
     junk[i]!.remove();
   }
+  protectContentLists(cloned);
+  protectShortCaptions(cloned);
   return cloned;
 }
 
