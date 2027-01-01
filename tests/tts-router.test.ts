@@ -123,7 +123,7 @@ describe('TtsRouter and OpenAiSidecarProvider', () => {
     });
 
     expect(decision.provider.id).toBe('web-speech');
-    expect(decision.noticeMessage).toContain('正在后台准备');
+    expect(decision.noticeMessage).toContain('正在准备');
     expect(onAutoDownload).toHaveBeenCalledWith(miliStub);
   });
 

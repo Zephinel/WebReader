@@ -325,8 +325,8 @@ describe('plain-wording UI vocabulary and edge-rendering guardrails', () => {
 
     for (const input of cases) {
       const notice = formatSynthesisFallbackNotice(input);
-      expect(notice).toContain('音频合成失败：');
-      expect(notice).toContain('已改用系统语音继续朗读');
+      expect(notice).toContain('合成失败：');
+      expect(notice).toContain('已改用系统语音');
       expect(notice).not.toContain('。）');
       expect(notice).not.toContain('.）');
       expect(notice).not.toContain('。。');

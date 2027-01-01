@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { MESSAGES } from '../src/shared/i18n';
 import {
   applyModelStatusToSnapshot,
   applyProgressTransition,
@@ -34,6 +35,22 @@ function makeStatuses(
 }
 
 describe('state-transitions', () => {
+  it('treats the download notice of every engine as progress in both languages, and other fallbacks as warnings', () => {
+    const kindOf = (noticeMessage: string) =>
+      applyProgressTransition(createEmptySnapshot(1), {
+        chunkIndex: 0,
+        blockId: 'b-1',
+        activeEngine: 'web-speech',
+        status: 'playing',
+        noticeMessage,
+      }).notice?.kind;
+    for (const m of Object.values(MESSAGES)) {
+      expect(kindOf(m.runtime.routerPreparingBg(m.engineFriendly['mili-tts']))).toBe('progress');
+      expect(kindOf(m.runtime.routerPreparingBg(m.engineFriendly.kokoro))).toBe('progress');
+      expect(kindOf(m.runtime.routerCloudIncomplete)).toBe('warning');
+    }
+  });
+
   it('updates background download progress live and clears stale notice when Kokoro starts playing', () => {
     const t0 = 1_000_000;
     let snap = createEmptySnapshot(1, 'kokoro');
@@ -47,7 +64,7 @@ describe('state-transitions', () => {
         activeEngine: 'web-speech',
         activeBackend: null,
         status: 'playing',
-        noticeMessage: '正在后台准备 离线双语 (Kokoro)，先用系统语音朗读，完成后自动切换',
+        noticeMessage: '正在准备 离线双语 (Kokoro)，暂用系统语音',
       },
       t0,
     );

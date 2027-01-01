@@ -118,7 +118,7 @@ describe('theme and i18n', () => {
       'Connection timed out',
     );
     expect(formatSynthesisFallbackNotice('HTTP 502.', 'en')).toBe(
-      'Audio synthesis failed: HTTP 502. Switched to System Voice',
+      'Synthesis failed: HTTP 502. Using System Voice',
     );
 
     const downloadingSnap = {
@@ -173,7 +173,7 @@ describe('theme and i18n', () => {
       language: 'en',
       routingMode: 'sidecar',
     });
-    expect(decision.noticeMessage).toBe('Local Acceleration is offline; switched to System Voice');
+    expect(decision.noticeMessage).toBe('Local Acceleration is offline. Using System Voice');
   });
 
   it('keeps Chrome _locales message files in sync with wxt.config.ts and bilingual dictionaries', () => {

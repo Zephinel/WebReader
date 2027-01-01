@@ -158,6 +158,18 @@ export interface ProgressTransitionInput {
   errorMessage?: string | null;
 }
 
+/** URL hash by which an open Side Panel says which window it belongs to. */
+export function sidePanelWindowHash(windowId: number): string {
+  return `#window=${windowId}`;
+}
+
+/** True for the router's notice that a model is downloading, in either UI language. */
+function isPreparingNotice(text: string): boolean {
+  return Object.values(MESSAGES).some((m) =>
+    Object.values(m.engineFriendly).some((label) => text === m.runtime.routerPreparingBg(label)),
+  );
+}
+
 /**
  * Pure state reducer for Offscreen playback progress updates.
  * Guarantees stale fallback/download notices are cleared as soon as the target engine plays,
@@ -186,9 +198,7 @@ export function applyProgressTransition(
   if (event.status === 'idle') {
     nextNotice = null;
   } else if (typeof event.noticeMessage === 'string' && event.noticeMessage.length > 0) {
-    const isPreparing =
-      event.noticeMessage.includes('正在后台准备') ||
-      event.noticeMessage.includes('in background');
+    const isPreparing = isPreparingNotice(event.noticeMessage);
     if (isPreparing && prev.notice?.kind === 'progress') {
       // Keep live progress percentage if MODEL_STATUS_UPDATED already populated it.
       nextNotice = prev.notice;

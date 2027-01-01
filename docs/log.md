@@ -264,3 +264,9 @@ The owner asked for an audit of the interface for generic, generated-looking des
 - Text: the smallest size is 12 px, light grey text is darker, and a skipped paragraph's restore button is no longer struck through. Speed is written one way (`1×`). Claims such as "zero-pause" were removed from the voice cards and some info popovers.
 
 Ran `npm run test`, `npm run typecheck`, `npm run build` and `npm run check` (all exited 0). Looked at the built Side Panel, player and page highlight in headless Chrome, light and dark, with a sample article and stand-in extension APIs, and replaced the README screenshots from the same setup. Not run: the extension loaded in a live browser, real voices, and the error, download and Cloud TTS states.
+
+## 2027-01-01 — One notice instead of two
+
+The owner reported that the same notice showed above the player and in the Side Panel. While the Side Panel is open in the page's window, the background now leaves notices and errors out of what it sends to the page. Chrome reports window `-1` for a Side Panel, so the panel puts its window in its own URL. The fallback notices are shorter. The reducer recognised the download notice by a phrase from its text; it now compares with the message catalog, and a new case in `tests/state-transitions.test.ts` covers it in both languages.
+
+Ran `npm run test`, `npm run typecheck`, `npm run build` and `npm run check` (all exited 0). Loaded the built extension in headless Chrome: the page showed the notice with the panel closed, did not show it with the panel open, and still showed it in a second window without a panel. Not run: closing the panel during playback, where the notice returns to the page with the next update. Real voices were not available there.

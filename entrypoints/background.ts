@@ -10,6 +10,7 @@ import {
   applyProgressTransition,
   createEmptySnapshot,
   createSwitchingNotice,
+  sidePanelWindowHash,
   withNotice,
 } from '../src/shared/state-transitions';
 import { loadSettings, saveSettings } from '../src/shared/storage';
@@ -258,6 +259,34 @@ export default defineBackground(() => {
     }, 350);
   }
 
+  async function isSidePanelOpenBeside(tabId: number): Promise<boolean> {
+    try {
+      const [tab, panels] = await Promise.all([
+        chrome.tabs.get(tabId),
+        chrome.runtime.getContexts({ contextTypes: ['SIDE_PANEL'] }),
+      ]);
+      // Chrome reports windowId -1 for a Side Panel, so the panel puts its window in its URL.
+      return panels.some((panel) => panel.documentUrl?.endsWith(sidePanelWindowHash(tab.windowId)));
+    } catch {
+      return false;
+    }
+  }
+
+  /** Updates the page's player. While the Side Panel is open beside it, only the panel shows notices. */
+  async function sendStateToPage(tabId: number): Promise<void> {
+    const panelShowsNotices = await isSidePanelOpenBeside(tabId);
+    const { snapshot, docVersion } = getSession(tabId);
+    const content = toContentSnapshot(snapshot, docVersion);
+    await chrome.tabs
+      .sendMessage(tabId, {
+        type: 'STATE_UPDATED',
+        snapshot: panelShowsNotices
+          ? { ...content, notice: null, noticeMessage: null, errorMessage: null }
+          : content,
+      } satisfies RuntimeMessage)
+      .catch(() => {});
+  }
+
   async function broadcastState(tabId: number, full = false): Promise<void> {
     const session = getSession(tabId);
     if (full) {
@@ -265,14 +294,10 @@ export default defineBackground(() => {
     }
     schedulePersistSessionState(tabId, true);
     const { snapshot, docVersion } = session;
-    const contentMsg: RuntimeMessage = {
-      type: 'STATE_UPDATED',
-      snapshot: toContentSnapshot(snapshot, docVersion),
-    };
     const runtimeMsg: RuntimeMessage = full
       ? { type: 'STATE_UPDATED', snapshot: toSidePanelSnapshot(snapshot, docVersion) }
       : { type: 'STATE_TICK', tick: toPlaybackTick(snapshot, docVersion) };
-    chrome.tabs.sendMessage(tabId, contentMsg).catch(() => {});
+    void sendStateToPage(tabId);
     chrome.runtime.sendMessage(runtimeMsg).catch(() => {});
   }
 
@@ -689,6 +714,14 @@ export default defineBackground(() => {
             return { snapshot, settings };
           }
           return { snapshot: createEmptySnapshot(null, settings.routingMode), settings };
+        }
+
+        case 'SIDE_PANEL_OPENED': {
+          const tabId = await resolveTargetTabId(sender);
+          if (tabId === null) return { ok: false };
+          await hydrateTabSession(tabId);
+          await sendStateToPage(tabId);
+          return { ok: true };
         }
 
         case 'START_READING': {

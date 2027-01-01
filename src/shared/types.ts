@@ -225,6 +225,7 @@ export type RuntimeMessage =
   | { type: 'SYNC_RESOLVED_THEME'; theme: ResolvedTheme }
   | { type: 'GET_STATE'; tabId?: number }
   | { type: 'OPEN_SIDEPANEL' }
+  | { type: 'SIDE_PANEL_OPENED' }
   | { type: 'TEST_SIDECAR'; config: SidecarConfig }
   | { type: 'TEST_CLOUD_TTS'; config: CloudTtsConfig }
   | { type: 'REFINE_CONTENT' }

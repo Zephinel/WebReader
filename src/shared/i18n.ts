@@ -508,7 +508,7 @@ export const MESSAGES: Record<UiLocale, UiMessages> = {
         `智能自动 → ${engine}${backendSuffix} · ${phase}`,
       fixedStatusLine: (modeLabel, backendSuffix, phase) =>
         `${modeLabel}${backendSuffix} · ${phase}`,
-      synthesisFallback: (reason) => `音频合成失败：${reason}。已改用系统语音继续朗读`,
+      synthesisFallback: (reason) => `合成失败：${reason}，已改用系统语音`,
       switchingAuto: '已切回智能自动模式，正在分配最佳语音引擎…',
       switchingLocal: (modelTag) =>
         modelTag ? `正在切换至本机加速 (${modelTag})…` : '正在切换至本机加速…',
@@ -542,12 +542,11 @@ export const MESSAGES: Record<UiLocale, UiMessages> = {
       cannotOpenSidePanel: '无法获取当前标签页，无法打开侧边栏',
 
       routerNoSystemVoice: '系统语音引擎不可用',
-      routerPreparingBg: (label) => `正在后台准备 ${label}，先用系统语音朗读，完成后自动切换`,
+      routerPreparingBg: (label) => `正在准备 ${label}，暂用系统语音`,
       routerSystemVoiceUnsupported: '当前浏览器不支持系统语音朗读',
-      routerLocalOffline: '本机加速未连接，已改用系统语音朗读',
-      routerCloudIncomplete:
-        '云端 TTS 配置不完整（请检查接口地址、模型与 API Key），已改用系统语音朗读',
-      routerEngineNotReady: (label) => `${label} 尚未就绪，已改用系统语音朗读`,
+      routerLocalOffline: '本机加速未连接，已改用系统语音',
+      routerCloudIncomplete: '云端 TTS 未配置完整，已改用系统语音',
+      routerEngineNotReady: (label) => `${label} 尚未就绪，已改用系统语音`,
 
       codePlaceholderSpeech: '此处有一段代码示例，已跳过。',
     },
@@ -787,7 +786,7 @@ export const MESSAGES: Record<UiLocale, UiMessages> = {
         `Smart Auto → ${engine}${backendSuffix} · ${phase}`,
       fixedStatusLine: (modeLabel, backendSuffix, phase) =>
         `${modeLabel}${backendSuffix} · ${phase}`,
-      synthesisFallback: (reason) => `Audio synthesis failed: ${reason}. Switched to System Voice`,
+      synthesisFallback: (reason) => `Synthesis failed: ${reason}. Using System Voice`,
       switchingAuto: 'Switched to Smart Auto; selecting the best voice engine…',
       switchingLocal: (modelTag) =>
         modelTag ? `Switching to Local Acceleration (${modelTag})…` : 'Switching to Local Acceleration…',
@@ -824,12 +823,11 @@ export const MESSAGES: Record<UiLocale, UiMessages> = {
 
       routerNoSystemVoice: 'System Voice engine is unavailable',
       routerPreparingBg: (label) =>
-        `Preparing ${label} in background; reading with System Voice until ready`,
+        `Preparing ${label}. Using System Voice for now`,
       routerSystemVoiceUnsupported: 'This browser does not support System Voice playback',
-      routerLocalOffline: 'Local Acceleration is offline; switched to System Voice',
-      routerCloudIncomplete:
-        'Cloud TTS setup is incomplete (check Endpoint URL, model, and API Key); switched to System Voice',
-      routerEngineNotReady: (label) => `${label} is not ready yet; switched to System Voice`,
+      routerLocalOffline: 'Local Acceleration is offline. Using System Voice',
+      routerCloudIncomplete: 'Cloud TTS setup is incomplete. Using System Voice',
+      routerEngineNotReady: (label) => `${label} is not ready yet. Using System Voice`,
 
       codePlaceholderSpeech: 'Code example omitted.',
     },

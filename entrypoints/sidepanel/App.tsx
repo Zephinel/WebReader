@@ -3,6 +3,7 @@ import { getMessages, resolveUiLocale } from '../../src/shared/i18n';
 import {
   createEmptySnapshot,
   formatEngineStatusLine,
+  sidePanelWindowHash,
 } from '../../src/shared/state-transitions';
 import {
   DEFAULT_SETTINGS,
@@ -337,6 +338,16 @@ export function App() {
     let resyncInFlight = false;
 
     const unsubscribeTheme = subscribeSystemTheme((isDark) => setSystemDark(isDark));
+
+    // Tell the background which window this panel is in, so the page's player stops repeating notices.
+    void chrome.windows
+      ?.getCurrent()
+      .then((win) => {
+        if (typeof win.id !== 'number') return;
+        history.replaceState(null, '', sidePanelWindowHash(win.id));
+        return chrome.runtime.sendMessage({ type: 'SIDE_PANEL_OPENED' } satisfies RuntimeMessage);
+      })
+      .catch(() => {});
 
     // Expand initial block window from 18 -> 80 right after Side Panel finishes sliding open.
     const expandTimer = setTimeout(() => {
