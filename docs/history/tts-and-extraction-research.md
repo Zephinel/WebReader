@@ -1,6 +1,8 @@
 # On-Device TTS and Web Content Extraction Research (2026-12)
 
-Status: open (WebReader MVP)
+Out of date [Current](../architecture.md)
+
+Status: closed (accepted 2027-01-01)
 
 Research findings collected on 2026-12-30 to inform WebReader MVP architecture decisions (D-2 through D-5).
 

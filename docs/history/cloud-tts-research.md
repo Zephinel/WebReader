@@ -1,6 +1,8 @@
 # Cloud TTS API Research (2026-12)
 
-Status: open (Cloud TTS Integration & Windows Support)
+Out of date [Current](../architecture.md)
+
+Status: closed (accepted 2027-01-01)
 Kind: Research (dated 2026-12-30, supports Cloud TTS integration in [Plan](../plan.md) and decision D-10).
 
 ## Goal
