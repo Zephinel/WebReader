@@ -239,6 +239,7 @@ export type RuntimeMessage =
   | { type: 'STATE_UPDATED'; snapshot: PlaybackSnapshot }
   | { type: 'STATE_TICK'; tick: PlaybackTick }
   | { type: 'OFFSCREEN_PLAY'; tabId: number; runId?: number; chunks: SpeechChunk[]; startIndex: number; settings: WebReaderSettings; skippedBlockIds: string[] }
+  | { type: 'OFFSCREEN_GET_SYSTEM_THEME' }
   | { type: 'OFFSCREEN_PAUSE' }
   | { type: 'OFFSCREEN_RESUME' }
   | { type: 'OFFSCREEN_STOP' }

@@ -19,6 +19,7 @@ import {
   subscribeSystemTheme,
   syncToolbarTheme,
 } from '../../src/shared/theme';
+import { EmptyArticle } from './EmptyArticle';
 import type {
   ActiveNotice,
   LocalModelStatusMap,
@@ -845,9 +846,7 @@ export function App() {
           <Show
             when={currentDoc()}
             fallback={
-              <p class="px-3 py-8 text-center text-[13px] text-stone-600 dark:text-zinc-400">
-                {m().reader.emptyPrompt}
-              </p>
+              <EmptyArticle text={m().reader.emptyPrompt} />
             }
           >
             {(doc) => (
