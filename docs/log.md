@@ -202,3 +202,7 @@ Audited and optimized all four MV3 runtime contexts to eliminate Side Panel slid
 ## 2027-01-01 — Owner acceptance of Phases 0–4, Windows/Linux Sidecar, and research retirement
 
 Owner accepted all delivered items in `docs/plan.md` (Phases 0–4 and Windows/Linux Sidecar support, D-2 to D-13) alongside the light/dark + English localization (`D-14`), UI/animation polish, and performance overhaul. Cleared accepted items from `docs/plan.md`, retired `docs/research/tts-and-extraction-research.md` and `docs/research/cloud-tts-research.md` to `docs/history/` with `Out of date` banners, and updated `CURRENT.md`. Ran `npm run check` (exited 0); live external API tests for SiliconFlow/DeepInfra/Fish Audio/StepFun, live Windows Chrome/Edge + `Kokoro-FastAPI`, `.github/workflows/docaxioms.yml`, and `origin/main` base comparisons remain unrun.
+
+## 2027-01-01 — docaxioms 0.1.0-alpha.8
+
+Updated docaxioms from `0.1.0-alpha.7` to `0.1.0-alpha.8` with `npx --no-install docaxioms update`: `GUIDE.md`, `GARDEN.md`, their digests and the pinned version changed; the axioms and the profile keys did not. Ran `npx --no-install docaxioms check --require-base` against `origin/main`, `npm run test` and `npm run typecheck` (all exited 0). The audit that `docaxioms garden` now reports as due was not run: earlier `Garden:` lines name no documents, so all 6 documents count as due.
