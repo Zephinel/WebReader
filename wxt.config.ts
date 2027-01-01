@@ -36,8 +36,9 @@ export default defineConfig({
     },
   }),
   manifest: {
-    name: 'WebReader',
-    description: '提取网页正文并朗读，支持离线语音、本机加速与可选云端 TTS。',
+    default_locale: 'en',
+    name: '__MSG_extName__',
+    description: '__MSG_extDescription__',
     permissions: ['activeTab', 'scripting', 'sidePanel', 'offscreen', 'storage'],
     host_permissions: [
       'http://localhost/*',
@@ -54,7 +55,7 @@ export default defineConfig({
       128: 'icon/128.png',
     },
     action: {
-      default_title: '打开 WebReader 侧边栏',
+      default_title: '__MSG_actionTitle__',
       default_icon: {
         16: 'icon/16.png',
         32: 'icon/32.png',
@@ -64,7 +65,7 @@ export default defineConfig({
     },
     web_accessible_resources: [
       {
-        resources: ['content-scripts/reader.css'],
+        resources: ['content-scripts/reader.css', 'extractor.js'],
         matches: ['https://*/*', 'http://*/*'],
       },
     ],

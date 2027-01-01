@@ -1,5 +1,5 @@
-import { refineDocumentBlocks, testLlmConnection } from '../../src/extractor/llm-refiner';
-import { resolveCloudTtsPreset } from '../../src/shared/catalog';
+import { getCloudPresetText, resolveCloudTtsPreset } from '../../src/shared/catalog';
+import { getMessages, resolveUiLocale } from '../../src/shared/i18n';
 import { DEFAULT_SETTINGS } from '../../src/shared/storage';
 import type {
   LocalModelId,
@@ -20,6 +20,7 @@ import {
 
 let currentSettings: WebReaderSettings = DEFAULT_SETTINGS;
 let currentTabId = -1;
+let currentRunId = 0;
 let lastKokoroBackend: string | undefined;
 
 function broadcastModelStatuses(statuses: LocalModelStatusMap): void {
@@ -63,6 +64,7 @@ async function runModelDownload(modelId: LocalModelId): Promise<LocalModelStatus
 }
 
 function describeBackend(engine: TtsProviderId): string | null {
+  const locale = resolveUiLocale(currentSettings.language);
   switch (engine) {
     case 'mili-tts':
       return 'WASM';
@@ -74,11 +76,11 @@ function describeBackend(engine: TtsProviderId): string | null {
       const m = currentSettings.sidecar.model.toLowerCase();
       if (m.includes('kokoro')) return 'Kokoro-82M';
       if (m.includes('qwen3')) return 'Qwen3-TTS';
-      return '本机';
+      return getMessages(locale).common.localShort;
     }
     case 'cloud-tts': {
       const preset = resolveCloudTtsPreset(currentSettings.cloudTts);
-      return preset.shortLabel;
+      return getCloudPresetText(preset, locale).shortLabel;
     }
     case 'web-speech':
       return null;
@@ -101,6 +103,7 @@ const queue = new StreamingAudioQueue(router, (event) => {
   const msg: RuntimeMessage = {
     type: 'OFFSCREEN_PROGRESS',
     tabId: currentTabId,
+    runId: currentRunId,
     chunkIndex: event.chunkIndex,
     blockId: event.blockId,
     activeEngine: event.activeEngine,
@@ -116,17 +119,24 @@ chrome.runtime.onMessage.addListener((message: RuntimeMessage, _sender, sendResp
   switch (message.type) {
     case 'OFFSCREEN_PLAY': {
       currentTabId = message.tabId;
+      currentRunId = message.runId ?? currentRunId + 1;
       currentSettings = message.settings;
       sidecarProvider.invalidateHealth();
-      void workerClient.updateConfig(message.settings.localModels).catch(() => {});
+      if (workerClient.hasStarted()) {
+        void workerClient.updateConfig(message.settings.localModels).catch(() => {});
+      } else {
+        // Store latest config synchronously without spawning the worker thread unless needed.
+        void workerClient.updateConfig(message.settings.localModels);
+      }
 
       // Release Kokoro's GPU session when explicitly switching to Sidecar, Cloud TTS, or mili-tts so
       // local GPU memory (Apple Silicon unified memory / Windows CUDA VRAM) isn't shared across runtimes.
       if (
-        message.settings.routingMode === 'sidecar' ||
-        message.settings.routingMode === 'cloud-tts' ||
-        message.settings.routingMode === 'mili-tts' ||
-        message.settings.routingMode === 'web-speech'
+        workerClient.hasStarted() &&
+        (message.settings.routingMode === 'sidecar' ||
+          message.settings.routingMode === 'cloud-tts' ||
+          message.settings.routingMode === 'mili-tts' ||
+          message.settings.routingMode === 'web-speech')
       ) {
         void workerClient.dispose('kokoro').catch(() => {});
       }
@@ -153,6 +163,8 @@ chrome.runtime.onMessage.addListener((message: RuntimeMessage, _sender, sendResp
       return false;
     }
     case 'OFFSCREEN_STOP': {
+      currentTabId = -1;
+      currentRunId += 1;
       queue.stop();
       sendResponse({ ok: true });
       return false;
@@ -197,7 +209,11 @@ chrome.runtime.onMessage.addListener((message: RuntimeMessage, _sender, sendResp
       return true;
     }
     case 'OFFSCREEN_REFINE_CONTENT': {
-      void refineDocumentBlocks(message.document, message.config)
+      const locale = message.locale ?? resolveUiLocale(currentSettings.language);
+      void import('../../src/extractor/llm-refiner')
+        .then(({ refineDocumentBlocks }) =>
+          refineDocumentBlocks(message.document, message.config, { locale }),
+        )
         .then((result) => sendResponse({ ok: true, result }))
         .catch((err) =>
           sendResponse({
@@ -208,7 +224,9 @@ chrome.runtime.onMessage.addListener((message: RuntimeMessage, _sender, sendResp
       return true;
     }
     case 'OFFSCREEN_TEST_LLM': {
-      void testLlmConnection(message.config)
+      const locale = message.locale ?? resolveUiLocale(currentSettings.language);
+      void import('../../src/extractor/llm-refiner')
+        .then(({ testLlmConnection }) => testLlmConnection(message.config, undefined, locale))
         .then((result) => sendResponse(result))
         .catch((err) =>
           sendResponse({

@@ -39,14 +39,18 @@ function compactMatchKey(text: string): string {
 
 function extractBlockText(el: Element): string {
   if (el.tagName === 'TABLE') {
-    const rows = Array.from(el.querySelectorAll('tr'))
-      .map((tr) =>
-        Array.from(tr.querySelectorAll('th, td'))
-          .map((cell) => normalizeText(cell.textContent ?? ''))
-          .filter(Boolean)
-          .join(' | '),
-      )
-      .filter(Boolean);
+    const table = el as HTMLTableElement;
+    const trList = table.rows && table.rows.length > 0 ? Array.from(table.rows) : Array.from(el.querySelectorAll('tr'));
+    const rows: string[] = [];
+    for (const tr of trList) {
+      const cellList = tr.cells && tr.cells.length > 0 ? Array.from(tr.cells) : Array.from(tr.querySelectorAll('th, td'));
+      const cells: string[] = [];
+      for (const cell of cellList) {
+        const t = normalizeText(cell.textContent ?? '');
+        if (t) cells.push(t);
+      }
+      if (cells.length > 0) rows.push(cells.join(' | '));
+    }
     return rows.join('；');
   }
   return normalizeText(el.textContent ?? '');
@@ -172,18 +176,47 @@ function deduplicateAndFilterBlocks(blocks: ReadableBlock[]): ReadableBlock[] {
   return result;
 }
 
-function isLeafBlock(el: Element): boolean {
-  if (el.tagName === 'PRE' || el.tagName === 'TABLE') return true;
-  if (el.closest('table')) return false;
-  return !el.querySelector(
-    'p, blockquote, pre, table, h1, h2, h3, h4, h5, h6, div[data-tag="paragraph"], div[role="paragraph"], div[data-testid^="paragraph"]',
-  );
+/**
+ * Computes leaf block flags across a candidate list in O(N × depth) via upward parent walks,
+ * eliminating O(N × subtree) `querySelector()` and `closest('table')` scans on large pages.
+ */
+function findLeafCandidates(candidates: Element[]): Element[] {
+  const candidateSet = new Set(candidates);
+  const nonLeaf = new Set<Element>();
+  const insideTable = new Set<Element>();
+
+  for (const el of candidates) {
+    const isChildBlockTag = el.tagName !== 'LI';
+    let curr = el.parentElement;
+    while (curr) {
+      if (curr.tagName === 'TABLE') {
+        if (el.tagName !== 'PRE' && el.tagName !== 'TABLE') {
+          insideTable.add(el);
+        }
+      }
+      if (isChildBlockTag && candidateSet.has(curr) && curr.tagName !== 'PRE' && curr.tagName !== 'TABLE') {
+        nonLeaf.add(curr);
+      }
+      curr = curr.parentElement;
+    }
+  }
+
+  const leaves: Element[] = [];
+  for (const el of candidates) {
+    if (el.tagName === 'PRE' || el.tagName === 'TABLE') {
+      leaves.push(el);
+    } else if (!nonLeaf.has(el) && !insideTable.has(el)) {
+      leaves.push(el);
+    }
+  }
+  return leaves;
 }
 
-interface LiveBlockIndex {
+export interface LiveBlockIndex {
   byId: Map<string, { el: Element; text: string; key: string }>;
   byExactKey: Map<string, string[]>;
   byPrefixKey: Map<string, string[]>;
+  totalTextLen: number;
 }
 
 const MATCH_PREFIX_LEN = 24;
@@ -197,11 +230,11 @@ export function tagLiveBlocks(doc: Document): LiveBlockIndex {
   const byId = new Map<string, { el: Element; text: string; key: string }>();
   const byExactKey = new Map<string, string[]>();
   const byPrefixKey = new Map<string, string[]>();
-  const candidates = Array.from(doc.querySelectorAll(LIVE_BLOCK_SELECTOR));
+  const leaves = findLeafCandidates(Array.from(doc.querySelectorAll(LIVE_BLOCK_SELECTOR)));
   let counter = 0;
+  let totalTextLen = 0;
 
-  for (const el of candidates) {
-    if (!isLeafBlock(el)) continue;
+  for (const el of leaves) {
     const text = extractBlockText(el);
     if (text.length < 2) continue;
 
@@ -212,6 +245,7 @@ export function tagLiveBlocks(doc: Document): LiveBlockIndex {
       el.setAttribute(BLOCK_ATTR, id);
     }
     const key = compactMatchKey(text);
+    totalTextLen += key.length;
     byId.set(id, { el, text, key });
 
     const exactList = byExactKey.get(key);
@@ -226,7 +260,7 @@ export function tagLiveBlocks(doc: Document): LiveBlockIndex {
     }
   }
 
-  return { byId, byExactKey, byPrefixKey };
+  return { byId, byExactKey, byPrefixKey, totalTextLen };
 }
 
 function matchBlockIdByText(
@@ -260,7 +294,7 @@ function parseCleanedHtml(
   const template = doc.createElement('template');
   template.innerHTML = html;
   const root = template.content;
-  const nodes = Array.from(root.querySelectorAll(LIVE_BLOCK_SELECTOR));
+  const nodes = findLeafCandidates(Array.from(root.querySelectorAll(LIVE_BLOCK_SELECTOR)));
 
   const blocks: ReadableBlock[] = [];
   const usedIds = new Set<string>();
@@ -270,7 +304,6 @@ function parseCleanedHtml(
 
   const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 0;
   for (const node of nodes) {
-    if (!isLeafBlock(node)) continue;
     if (isInsideNoise(node, false, 0, templateNoiseCache)) continue;
     const text = extractBlockText(node);
     if (text.length < 2) continue;
@@ -335,16 +368,27 @@ function isMultiSectionWikiLayout(doc: Document): boolean {
   );
 }
 
+function cloneSanitizedForDefuddle(doc: Document): Document {
+  const cloned = doc.cloneNode(true) as Document;
+  // Strip non-content heavy nodes (scripts, stylesheets, inline SVGs, WebReader's own shadow host)
+  // before Defuddle traverses the tree.
+  const junk = cloned.querySelectorAll(
+    'script, style, noscript, template, webreader-floating-player',
+  );
+  for (let i = 0; i < junk.length; i += 1) {
+    junk[i]!.remove();
+  }
+  return cloned;
+}
+
 /**
- * Layer 1 local heuristic extraction using Defuddle (D-3).
- * Preserves live DOM block anchors for paragraph highlighting, click-to-jump, and auto-scroll.
- * Recovers full body content when Defuddle's trailing-non-content pattern falsely truncates
- * multi-section encyclopedias or long pages with mid-page widgets.
+ * Layer 1 extraction returning both the cleaned `ReadableDocument` and a direct `blockId -> Element`
+ * map for live highlighting/click-to-jump without a second full-page DOM query.
  */
-export function extractReadableDocument(
+export function extractReadableDocumentWithElements(
   doc: Document,
   url: string = doc.location?.href ?? '',
-): ReadableDocument {
+): { document: ReadableDocument; elements: Map<string, Element> } {
   const liveIndex = tagLiveBlocks(doc);
   let title = normalizeText(doc.title || '');
   let byline: string | undefined;
@@ -354,7 +398,7 @@ export function extractReadableDocument(
     // Multi-section wikis/encyclopedias (e.g. Baidu Baike) trigger Defuddle's trailing-non-content
     // cutoff on mid-page TOC/stat widgets; skip the doomed first pass so we only clone & parse ONCE.
     const skipContentPatterns = isMultiSectionWikiLayout(doc);
-    const cloned = doc.cloneNode(true) as Document;
+    const cloned = cloneSanitizedForDefuddle(doc);
     const defuddle = new Defuddle(cloned, {
       url,
       ...(skipContentPatterns ? { removeContentPatterns: false } : {}),
@@ -369,9 +413,9 @@ export function extractReadableDocument(
     // Safety retry for unknown multi-section sites where default content patterns still truncated >55% of body.
     if (!skipContentPatterns) {
       const defaultTextLen = sumBlocksTextLength(blocks);
-      const liveBodyTextLen = (doc.body?.textContent ?? '').replace(/\s+/g, '').length;
+      const liveBodyTextLen = liveIndex.totalTextLen;
       if (liveBodyTextLen > 3_000 && defaultTextLen < liveBodyTextLen * 0.45) {
-        const retryCloned = doc.cloneNode(true) as Document;
+        const retryCloned = cloneSanitizedForDefuddle(doc);
         const retryParsed = new Defuddle(retryCloned, {
           url,
           removeContentPatterns: false,
@@ -395,10 +439,34 @@ export function extractReadableDocument(
     blocks = fallbackExtractFromLiveDom(liveIndex);
   }
 
+  const elements = new Map<string, Element>();
+  for (const block of blocks) {
+    const entry = liveIndex.byId.get(block.id);
+    if (entry) {
+      elements.set(block.id, entry.el);
+    }
+  }
+
   return {
-    title: title || '未命名网页',
-    url,
-    byline,
-    blocks,
+    document: {
+      title: title || '未命名网页',
+      url,
+      byline,
+      blocks,
+    },
+    elements,
   };
+}
+
+/**
+ * Layer 1 local heuristic extraction using Defuddle (D-3).
+ * Preserves live DOM block anchors for paragraph highlighting, click-to-jump, and auto-scroll.
+ * Recovers full body content when Defuddle's trailing-non-content pattern falsely truncates
+ * multi-section encyclopedias or long pages with mid-page widgets.
+ */
+export function extractReadableDocument(
+  doc: Document,
+  url: string = doc.location?.href ?? '',
+): ReadableDocument {
+  return extractReadableDocumentWithElements(doc, url).document;
 }

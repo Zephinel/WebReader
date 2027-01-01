@@ -5,6 +5,7 @@ import type {
   LocalModelStatusMap,
   LocalModelsConfig,
   SpeechChunk,
+  UiLocale,
 } from '../shared/types';
 import { KokoroBrowserProvider } from './kokoro-browser-provider';
 import { MiliTtsProvider } from './mili-tts-provider';
@@ -29,6 +30,7 @@ export type WorkerRequest =
       chunk: SpeechChunk;
       rate: number;
       voice?: string;
+      locale?: UiLocale;
     }
   | { id: number; type: 'cancel'; targetId: number }
   | { id: number; type: 'dispose'; modelId: LocalModelId | 'all' };
@@ -62,22 +64,36 @@ function ensureProviders(urls?: WorkerRuntimeUrls): {
   return { mili: miliProvider, kokoro: kokoroProvider };
 }
 
+let latestStatuses: LocalModelStatusMap | null = null;
+
 async function collectStatuses(): Promise<LocalModelStatusMap> {
   const { mili, kokoro } = ensureProviders();
   const [miliStatus, kokoroStatus] = await Promise.all([
     mili.getModelStatus(),
     kokoro.getModelStatus(),
   ]);
-  return {
+  latestStatuses = {
     'mili-tts': miliStatus,
     kokoro: kokoroStatus,
   };
+  return latestStatuses;
 }
 
-function postStatusUpdate(): void {
-  void collectStatuses().then((statuses) => {
-    self.postMessage({ type: 'statusUpdate', statuses } satisfies WorkerResponse);
-  });
+function postInMemoryStatusUpdate(
+  modelId: LocalModelId,
+  nextStatus: LocalModelStatusMap[LocalModelId],
+): void {
+  if (!latestStatuses) {
+    void collectStatuses().then((statuses) => {
+      self.postMessage({ type: 'statusUpdate', statuses } satisfies WorkerResponse);
+    });
+    return;
+  }
+  latestStatuses = {
+    ...latestStatuses,
+    [modelId]: nextStatus,
+  };
+  self.postMessage({ type: 'statusUpdate', statuses: latestStatuses } satisfies WorkerResponse);
 }
 
 // Serialize heavy synthesis calls inside the worker so rapid switches never pile up GPU/WASM work.
@@ -127,6 +143,7 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
           const payload = await provider.synthesize(req.chunk, {
             rate: req.rate,
             voice: req.voice,
+            locale: req.locale,
             signal: controller.signal,
           });
           if (controller.signal.aborted) {
@@ -141,9 +158,14 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
           if (payload.kind !== 'pcm') {
             throw new Error('离线语音返回了无效音频格式');
           }
-          // Copy into a clean standalone ArrayBuffer for zero-copy structured transfer.
-          const samples = new Float32Array(payload.samples.length);
-          samples.set(payload.samples);
+          // Zero-copy structured transfer when `payload.samples` already owns its full ArrayBuffer.
+          const ownsFullBuffer =
+            payload.samples.byteOffset === 0 &&
+            payload.samples.byteLength === payload.samples.buffer.byteLength &&
+            payload.samples.buffer instanceof ArrayBuffer;
+          const samples = ownsFullBuffer
+            ? payload.samples
+            : new Float32Array(payload.samples);
           self.postMessage(
             {
               id: req.id,
@@ -187,8 +209,9 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
           return;
         }
         case 'download': {
+          await collectStatuses();
           const target = req.modelId === 'mili-tts' ? mili : kokoro;
-          await target.downloadModel(() => postStatusUpdate());
+          await target.downloadModel((status) => postInMemoryStatusUpdate(req.modelId, status));
           const statuses = await collectStatuses();
           self.postMessage({ type: 'statusUpdate', statuses } satisfies WorkerResponse);
           self.postMessage({ id: req.id, ok: true, value: statuses } satisfies WorkerResponse);

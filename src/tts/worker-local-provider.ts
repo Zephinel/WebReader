@@ -22,24 +22,40 @@ interface PendingCall {
  * shared Chrome extension renderer thread so Side Panel UI stays smooth at 60fps.
  */
 export class WorkerLocalTtsClient {
-  private worker: Worker;
+  private worker: Worker | null = null;
+  private urls: WorkerRuntimeUrls;
+  private latestConfig: LocalModelsConfig;
   private nextId = 1;
   private pending = new Map<number, PendingCall>();
   private onStatusUpdate?: (statuses: LocalModelStatusMap) => void;
   private lastStatuses: LocalModelStatusMap | null = null;
-  private readyPromise: Promise<void>;
+  private readyPromise: Promise<void> | null = null;
 
   constructor(
     urls: WorkerRuntimeUrls,
     initialConfig: LocalModelsConfig,
     onStatusUpdate?: (statuses: LocalModelStatusMap) => void,
   ) {
+    this.urls = urls;
+    this.latestConfig = { ...initialConfig };
     this.onStatusUpdate = onStatusUpdate;
-    this.worker = new Worker(new URL('./local-tts.worker.ts', import.meta.url), {
+  }
+
+  hasStarted(): boolean {
+    return this.worker !== null;
+  }
+
+  /**
+   * Lazily spawns the Module Web Worker only when an on-device TTS operation is
+   * actually needed, avoiding an extra thread & bundle parse for Sidecar / Cloud / Web Speech users.
+   */
+  private ensureWorker(): Worker {
+    if (this.worker) return this.worker;
+    const worker = new Worker(new URL('./local-tts.worker.ts', import.meta.url), {
       type: 'module',
     });
 
-    this.worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
+    worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
       const msg = event.data;
       if ('type' in msg && msg.type === 'statusUpdate') {
         this.lastStatuses = msg.statuses;
@@ -60,7 +76,7 @@ export class WorkerLocalTtsClient {
       }
     };
 
-    this.worker.onerror = (err) => {
+    worker.onerror = (err) => {
       const message = err.message || '离线语音合成线程异常';
       for (const entry of this.pending.values()) {
         entry.reject(new Error(message));
@@ -68,24 +84,27 @@ export class WorkerLocalTtsClient {
       this.pending.clear();
     };
 
-    this.readyPromise = this.callRaw({
+    this.worker = worker;
+    this.readyPromise = this.callRaw(worker, {
       type: 'init',
-      urls,
-      config: initialConfig,
+      urls: this.urls,
+      config: this.latestConfig,
     }).then(() => {});
+    return worker;
   }
 
-  private callRaw(req: WorkerCallPayload): Promise<unknown> {
+  private callRaw(worker: Worker, req: WorkerCallPayload): Promise<unknown> {
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve, reject });
-      this.worker.postMessage({ ...req, id });
+      worker.postMessage({ ...req, id });
     });
   }
 
   private async call<T>(req: WorkerCallPayload): Promise<T> {
-    await this.readyPromise;
-    return (await this.callRaw(req)) as T;
+    const worker = this.ensureWorker();
+    if (this.readyPromise) await this.readyPromise;
+    return (await this.callRaw(worker, req)) as T;
   }
 
   getCachedStatuses(): LocalModelStatusMap | null {
@@ -93,6 +112,8 @@ export class WorkerLocalTtsClient {
   }
 
   async updateConfig(config: LocalModelsConfig): Promise<void> {
+    this.latestConfig = { ...config };
+    if (!this.worker) return;
     await this.call({ type: 'updateConfig', config });
   }
 
@@ -119,6 +140,7 @@ export class WorkerLocalTtsClient {
   }
 
   async dispose(modelId: LocalModelId | 'all'): Promise<void> {
+    if (!this.worker) return;
     await this.call({ type: 'dispose', modelId });
   }
 
@@ -131,12 +153,13 @@ export class WorkerLocalTtsClient {
       throw new DOMException('Aborted', 'AbortError');
     }
 
-    await this.readyPromise;
+    const worker = this.ensureWorker();
+    if (this.readyPromise) await this.readyPromise;
     const id = this.nextId++;
 
     return new Promise<AudioPayload>((resolve, reject) => {
       const onAbort = () => {
-        this.worker.postMessage({
+        worker.postMessage({
           id: this.nextId++,
           type: 'cancel',
           targetId: id,
@@ -161,13 +184,14 @@ export class WorkerLocalTtsClient {
         },
       });
 
-      this.worker.postMessage({
+      worker.postMessage({
         id,
         type: 'synthesize',
         modelId,
         chunk,
         rate: opts.rate,
         voice: opts.voice,
+        locale: opts.locale,
       } satisfies WorkerRequest);
     });
   }

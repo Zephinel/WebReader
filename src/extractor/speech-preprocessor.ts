@@ -1,31 +1,51 @@
+import { getMessages } from '../shared/i18n';
 import type {
   BlockRefinement,
   ChunkLang,
   CodeBlockPolicy,
   ReadableBlock,
   SpeechChunk,
+  UiLocale,
 } from '../shared/types';
 
-const CJK_RE = /[\u4e00-\u9fff\u3400-\u4dbf]/g;
-const LATIN_WORD_RE = /[A-Za-z]{2,}/g;
 const URL_RE = /https?:\/\/[^\s)）\]>]+/gi;
 const CITATION_RE = /\[\d{1,3}\]/g;
 
 /**
  * Classifies a speech chunk as Chinese, English, or mixed zh-en for TTS routing (D-2, D-4).
+ * Uses a single-pass character-code scan with zero regex/array allocations.
  */
 export function detectChunkLang(text: string): ChunkLang {
-  const cjkMatches = text.match(CJK_RE) ?? [];
-  const latinWords = text.match(LATIN_WORD_RE) ?? [];
-  const cjkCount = cjkMatches.length;
-  const latinWordCount = latinWords.length;
+  let cjkCount = 0;
+  let latinWordCount = 0;
+  let latinCharCount = 0;
+  let runLen = 0;
+
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if ((code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a)) {
+      runLen += 1;
+    } else {
+      if (runLen >= 2) {
+        latinWordCount += 1;
+        latinCharCount += runLen;
+      }
+      runLen = 0;
+      if ((code >= 0x4e00 && code <= 0x9fff) || (code >= 0x3400 && code <= 0x4dbf)) {
+        cjkCount += 1;
+      }
+    }
+  }
+  if (runLen >= 2) {
+    latinWordCount += 1;
+    latinCharCount += runLen;
+  }
 
   if (cjkCount === 0) return 'en';
   if (latinWordCount === 0) return 'zh';
 
   // Treat short tech acronyms inside Chinese text (e.g. "使用 MV3 和 WASM") as zh
   // unless English words make up a meaningful portion of the sentence.
-  const latinCharCount = latinWords.reduce((sum, w) => sum + w.length, 0);
   const ratio = latinCharCount / (cjkCount * 2 + latinCharCount);
   if (ratio < 0.22 && latinWordCount <= 3) return 'zh';
   if (cjkCount <= 2 && latinWordCount >= 4) return 'en';
@@ -115,8 +135,11 @@ export function buildSpeechChunks(
   blocks: ReadableBlock[],
   codeBlockPolicy: CodeBlockPolicy = 'placeholder',
   refinements?: Record<string, BlockRefinement>,
+  locale: UiLocale = 'zh',
 ): SpeechChunk[] {
   const chunks: SpeechChunk[] = [];
+  const codePlaceholderText =
+    codeBlockPolicy === 'placeholder' ? getMessages(locale).runtime.codePlaceholderSpeech : '';
   let globalIndex = 0;
 
   for (const block of blocks) {
@@ -128,7 +151,8 @@ export function buildSpeechChunks(
 
     if (hasSpokenRewrite) {
       const sentences = splitIntoSentences(refinement.spokenText!);
-      sentences.forEach((sentence, sentenceIndex) => {
+      for (let sentenceIndex = 0; sentenceIndex < sentences.length; sentenceIndex += 1) {
+        const sentence = sentences[sentenceIndex]!;
         chunks.push({
           index: globalIndex++,
           blockId: block.id,
@@ -136,7 +160,7 @@ export function buildSpeechChunks(
           text: sentence,
           lang: detectChunkLang(sentence),
         });
-      });
+      }
       continue;
     }
 
@@ -147,15 +171,16 @@ export function buildSpeechChunks(
           index: globalIndex++,
           blockId: block.id,
           sentenceIndex: 0,
-          text: '此处有一段代码示例，已跳过。',
-          lang: 'zh',
+          text: codePlaceholderText,
+          lang: locale,
         });
         continue;
       }
     }
 
     const sentences = splitIntoSentences(block.text);
-    sentences.forEach((sentence, sentenceIndex) => {
+    for (let sentenceIndex = 0; sentenceIndex < sentences.length; sentenceIndex += 1) {
+      const sentence = sentences[sentenceIndex]!;
       chunks.push({
         index: globalIndex++,
         blockId: block.id,
@@ -163,7 +188,7 @@ export function buildSpeechChunks(
         text: sentence,
         lang: detectChunkLang(sentence),
       });
-    });
+    }
   }
 
   return chunks;

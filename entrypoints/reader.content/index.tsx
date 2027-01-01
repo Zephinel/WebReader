@@ -1,8 +1,21 @@
-import { createSignal } from 'solid-js';
+import { createMemo, createSignal } from 'solid-js';
 import { render } from '@solidjs/web';
+import { resolveUiLocale } from '../../src/shared/i18n';
 import { createEmptySnapshot } from '../../src/shared/state-transitions';
-import { DEFAULT_SETTINGS } from '../../src/shared/storage';
-import type { PlaybackSnapshot, RuntimeMessage } from '../../src/shared/types';
+import { DEFAULT_SETTINGS, loadSettings, STORAGE_KEY } from '../../src/shared/storage';
+import {
+  detectSystemDark,
+  resolveTheme,
+  subscribeSystemTheme,
+  syncToolbarTheme,
+} from '../../src/shared/theme';
+import type {
+  PlaybackSnapshot,
+  RuntimeMessage,
+  ThemeMode,
+  UiLanguageSetting,
+  WebReaderSettings,
+} from '../../src/shared/types';
 import { FloatingPlayer } from '../../src/ui/FloatingPlayer';
 import './style.css';
 
@@ -43,7 +56,70 @@ export default defineContentScript({
 
     const [snapshot, setSnapshot] = createSignal<PlaybackSnapshot>(EMPTY_SNAPSHOT);
     const [rate, setRate] = createSignal<number>(DEFAULT_SETTINGS.playbackRate);
-    const [expanded, setExpanded] = createSignal<boolean>(false);
+    const [themeMode, setThemeMode] = createSignal<ThemeMode>(DEFAULT_SETTINGS.theme);
+    const [languageSetting, setLanguageSetting] = createSignal<UiLanguageSetting>(
+      DEFAULT_SETTINGS.language,
+    );
+    const [systemDark, setSystemDark] = createSignal<boolean>(detectSystemDark());
+    const [expanded, setExpandedSignal] = createSignal<boolean>(false);
+    let pageListenersAttached = false;
+
+    const onUserScroll = () => {
+      userScrolledAt = Date.now();
+    };
+
+    const onDocumentClick = (event: MouseEvent) => {
+      const target = event.target as Element | null;
+      const blockEl = target?.closest?.(`[${BLOCK_ATTR}].webreader-readable`);
+      if (!blockEl) return;
+      // Don't hijack link clicks inside paragraphs.
+      if (target?.closest?.('a, button, input, textarea, select')) return;
+
+      const blockId = blockEl.getAttribute(BLOCK_ATTR);
+      if (blockId) {
+        chrome.runtime.sendMessage({ type: 'JUMP_TO_BLOCK', blockId } satisfies RuntimeMessage).catch(() => {});
+      }
+    };
+
+    const setExpanded = (next: boolean) => {
+      setExpandedSignal(next);
+      if (next && !pageListenersAttached) {
+        pageListenersAttached = true;
+        window.addEventListener('wheel', onUserScroll, { passive: true });
+        document.addEventListener('click', onDocumentClick);
+      } else if (!next && pageListenersAttached) {
+        pageListenersAttached = false;
+        window.removeEventListener('wheel', onUserScroll);
+        document.removeEventListener('click', onDocumentClick);
+      }
+    };
+
+    const resolvedTheme = createMemo(() => resolveTheme(themeMode(), systemDark()));
+    const locale = createMemo(() => resolveUiLocale(languageSetting()));
+
+    void loadSettings().then((s) => {
+      setRate(s.playbackRate);
+      setThemeMode(s.theme);
+      setLanguageSetting(s.language);
+    });
+
+    const unsubscribeSystemTheme = subscribeSystemTheme((isDark) => {
+      setSystemDark(isDark);
+      // Only sync toolbar icon on actual OS theme change so normal page loads send zero IPC.
+      syncToolbarTheme(resolveTheme(themeMode(), isDark));
+    });
+
+    const onStorageChanged = (
+      changes: Record<string, chrome.storage.StorageChange>,
+      areaName: string,
+    ) => {
+      if (areaName !== 'local' || !changes[STORAGE_KEY]?.newValue) return;
+      const next = changes[STORAGE_KEY].newValue as Partial<WebReaderSettings>;
+      if (typeof next.playbackRate === 'number') setRate(next.playbackRate);
+      if (next.theme) setThemeMode(next.theme);
+      if (next.language) setLanguageSetting(next.language);
+    };
+    chrome.storage?.onChanged?.addListener(onStorageChanged);
 
     let lastHighlightedEl: Element | null = null;
     let lastHighlightedBlockId: string | null = null;
@@ -52,12 +128,26 @@ export default defineContentScript({
     let pendingStartTimer: ReturnType<typeof setTimeout> | null = null;
     let pendingClearTimer: ReturnType<typeof setTimeout> | null = null;
     let closedAt = 0;
+    let closeSeq = 0;
     let userScrolledAt = 0;
+    type ExtractWithElementsFn = typeof import('../../src/extractor/dom-extractor').extractReadableDocumentWithElements;
+    let extractorLoadPromise: Promise<ExtractWithElementsFn> | null = null;
 
-    const onUserScroll = () => {
-      userScrolledAt = Date.now();
+    const preloadExtractor = (): Promise<ExtractWithElementsFn> => {
+      const existing = (globalThis as { __webreaderExtractWithElements?: ExtractWithElementsFn })
+        .__webreaderExtractWithElements;
+      if (existing) return Promise.resolve(existing);
+      if (!extractorLoadPromise) {
+        const url = chrome.runtime.getURL('/extractor.js');
+        extractorLoadPromise = import(/* @vite-ignore */ url).then(() => {
+          const fn = (globalThis as { __webreaderExtractWithElements?: ExtractWithElementsFn })
+            .__webreaderExtractWithElements;
+          if (!fn) throw new Error('Extractor module did not initialize');
+          return fn;
+        });
+      }
+      return extractorLoadPromise;
     };
-    window.addEventListener('wheel', onUserScroll, { passive: true });
 
     const clearHighlights = () => {
       if (lastHighlightedEl) {
@@ -72,25 +162,15 @@ export default defineContentScript({
       blockElMap.clear();
     };
 
-    const markExtractedBlocks = (blockIds: string[]) => {
+    const markExtractedElements = (elements: Map<string, Element>) => {
       ensureHighlightStyles();
       clearHighlights();
-      // Single DOM pass instead of N separate querySelector() scans across large pages.
-      const idSet = new Set(blockIds);
-      const nextMap = new Map<string, Element>();
       const nextEls: Element[] = [];
-      const tagged = document.querySelectorAll(`[${BLOCK_ATTR}]`);
-      for (const el of tagged) {
-        const id = el.getAttribute(BLOCK_ATTR);
-        if (id && idSet.has(id)) {
-          nextMap.set(id, el);
-          nextEls.push(el);
-        }
-      }
-      for (const el of nextEls) {
+      for (const el of elements.values()) {
         el.classList.add('webreader-readable');
+        nextEls.push(el);
       }
-      blockElMap = nextMap;
+      blockElMap = elements;
       markedReadableEls = nextEls;
     };
 
@@ -115,21 +195,6 @@ export default defineContentScript({
       }
     };
 
-    const onDocumentClick = (event: MouseEvent) => {
-      if (!expanded()) return;
-      const target = event.target as Element | null;
-      const blockEl = target?.closest?.(`[${BLOCK_ATTR}].webreader-readable`);
-      if (!blockEl) return;
-      // Don't hijack link clicks inside paragraphs.
-      if (target?.closest?.('a, button, input, textarea, select')) return;
-
-      const blockId = blockEl.getAttribute(BLOCK_ATTR);
-      if (blockId) {
-        chrome.runtime.sendMessage({ type: 'JUMP_TO_BLOCK', blockId } satisfies RuntimeMessage).catch(() => {});
-      }
-    };
-    document.addEventListener('click', onDocumentClick);
-
     const ui = await createShadowRootUi(ctx, {
       name: 'webreader-floating-player',
       position: 'overlay',
@@ -144,6 +209,12 @@ export default defineContentScript({
               expanded={expanded()}
               snapshot={snapshot()}
               rate={rate()}
+              theme={resolvedTheme()}
+              locale={locale()}
+              onFabHover={() => {
+                // Pre-compile Defuddle module on hover (reads zero page DOM) so first click never stutters.
+                void preloadExtractor().catch(() => {});
+              }}
               onExpandAndRead={() => {
                 closedAt = 0;
                 if (pendingClearTimer !== null) {
@@ -156,14 +227,14 @@ export default defineContentScript({
                   status: 'extracting',
                   errorMessage: null,
                 }));
-                // Let the 220ms GPU expand animation finish before running Defuddle DOM cloning on the page thread.
+                // Start extraction right after the 350ms expand morph completes so Defuddle never drops morph frames.
                 if (pendingStartTimer !== null) clearTimeout(pendingStartTimer);
                 pendingStartTimer = setTimeout(() => {
                   pendingStartTimer = null;
                   chrome.runtime
                     .sendMessage({ type: 'START_READING' } satisfies RuntimeMessage)
                     .catch(() => {});
-                }, 220);
+                }, 370);
               }}
               onPlayPause={() => {
                 const status = snapshot().status;
@@ -174,6 +245,23 @@ export default defineContentScript({
                 } else {
                   chrome.runtime.sendMessage({ type: 'START_READING' } satisfies RuntimeMessage).catch(() => {});
                 }
+              }}
+              onStop={() => {
+                closeSeq += 1;
+                if (pendingStartTimer !== null) {
+                  clearTimeout(pendingStartTimer);
+                  pendingStartTimer = null;
+                }
+                setSnapshot((prev) => ({
+                  ...prev,
+                  status: 'idle',
+                  currentBlockId: null,
+                  notice: null,
+                  noticeMessage: null,
+                  errorMessage: null,
+                }));
+                clearHighlights();
+                chrome.runtime.sendMessage({ type: 'STOP_READING' } satisfies RuntimeMessage).catch(() => {});
               }}
               onStep={(delta) => {
                 chrome.runtime.sendMessage({ type: 'STEP_PARAGRAPH', delta } satisfies RuntimeMessage).catch(() => {});
@@ -203,18 +291,27 @@ export default defineContentScript({
               }}
               onClose={() => {
                 closedAt = Date.now();
+                closeSeq += 1;
                 if (pendingStartTimer !== null) {
                   clearTimeout(pendingStartTimer);
                   pendingStartTimer = null;
                 }
                 setExpanded(false);
+                setSnapshot((prev) => ({
+                  ...prev,
+                  status: 'idle',
+                  currentBlockId: null,
+                  notice: null,
+                  noticeMessage: null,
+                  errorMessage: null,
+                }));
                 chrome.runtime.sendMessage({ type: 'STOP_READING' } satisfies RuntimeMessage).catch(() => {});
-                // Defer DOM class removal until after the 250ms GPU collapse animation finishes so page style recalc never stutters the animation.
+                // Defer DOM class removal until after the 360ms morph collapse finishes so page style recalc never stutters.
                 if (pendingClearTimer !== null) clearTimeout(pendingClearTimer);
                 pendingClearTimer = setTimeout(() => {
                   pendingClearTimer = null;
                   clearHighlights();
-                }, 260);
+                }, 380);
               }}
             />
           ),
@@ -238,11 +335,20 @@ export default defineContentScript({
       }
 
       if (message.type === 'EXTRACT_PAGE') {
-        // Lazy-load Defuddle extractor only when the user actually triggers reading.
-        void import('../../src/extractor/dom-extractor')
-          .then(({ extractReadableDocument }) => {
-            const doc = extractReadableDocument(document, window.location.href);
-            markExtractedBlocks(doc.blocks.map((b) => b.id));
+        const seqAtStart = closeSeq;
+        // Reuse preloaded standalone extractor bundle when hovered, or load on demand.
+        void preloadExtractor()
+          .then((extractWithElements) => {
+            if (seqAtStart !== closeSeq) {
+              sendResponse({ ok: false, aborted: true });
+              return;
+            }
+            const { document: doc, elements } = extractWithElements(document, window.location.href);
+            if (seqAtStart !== closeSeq) {
+              sendResponse({ ok: false, aborted: true });
+              return;
+            }
+            markExtractedElements(elements);
             setExpanded(true);
             sendResponse({ ok: true, document: doc });
           })
@@ -253,8 +359,19 @@ export default defineContentScript({
       }
 
       if (message.type === 'STATE_UPDATED') {
+        // Ignore non-idle updates arriving immediately after an explicit close click
+        // (e.g. an in-flight IPC message already queued before STOP_READING processed).
+        if (
+          closedAt > 0 &&
+          Date.now() - closedAt < 900 &&
+          message.snapshot.status !== 'idle' &&
+          message.snapshot.status !== 'extracting'
+        ) {
+          return false;
+        }
         setSnapshot(message.snapshot);
-        if (message.snapshot.status !== 'idle' && Date.now() - closedAt > 600) {
+        if (message.snapshot.status !== 'idle') {
+          closedAt = 0;
           setExpanded(true);
         }
         highlightBlock(message.snapshot.currentBlockId);
@@ -269,6 +386,8 @@ export default defineContentScript({
     ctx.onInvalidated(() => {
       if (pendingStartTimer !== null) clearTimeout(pendingStartTimer);
       if (pendingClearTimer !== null) clearTimeout(pendingClearTimer);
+      unsubscribeSystemTheme();
+      chrome.storage?.onChanged?.removeListener(onStorageChanged);
       chrome.runtime.onMessage.removeListener(onMessage);
       window.removeEventListener('wheel', onUserScroll);
       document.removeEventListener('click', onDocumentClick);

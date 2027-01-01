@@ -1,3 +1,4 @@
+import { getMessages, resolveUiLocale } from '../shared/i18n';
 import { formatSynthesisFallbackNotice } from '../shared/state-transitions';
 import type {
   PlaybackStatus,
@@ -18,6 +19,8 @@ export interface QueueProgressEvent {
 
 interface SynthesizedItem {
   payload: AudioPayload;
+  /** Pre-decoded Web Audio buffer populated during background prefetch for 0ms sentence handoff. */
+  decoded?: AudioBuffer;
   providerId: TtsProviderId;
   notice: string | null;
 }
@@ -135,6 +138,7 @@ export class StreamingAudioQueue {
     const controller = new AbortController();
     this.abortController = controller;
     this.rate = settings.playbackRate;
+    const locale = resolveUiLocale(settings.language);
 
     const playable = chunks
       .slice(Math.max(0, startIndex))
@@ -155,7 +159,11 @@ export class StreamingAudioQueue {
     let currentPlayingPos = 0;
     let prefetchLoopRunning = false;
 
-    const synthesizeAt = (pos: number): Promise<SynthesizedItem> => {
+    const synthesizeAt = (
+      pos: number,
+      preResolved?: Awaited<ReturnType<TtsRouter['resolve']>>,
+      preDecode = false,
+    ): Promise<SynthesizedItem> => {
       const existing = inFlight.get(pos);
       if (existing) return existing;
 
@@ -165,17 +173,31 @@ export class StreamingAudioQueue {
       }
 
       const task = (async (): Promise<SynthesizedItem> => {
-        const decision = await this.router.resolve(target, settings);
+        const decision = preResolved ?? (await this.router.resolve(target, settings));
         if (decision.provider.mode !== 'audio' || !decision.provider.synthesize) {
           throw new Error('NOT_AUDIO_PROVIDER');
         }
         const payload = await decision.provider.synthesize(target, {
           rate: this.rate,
           voice: voiceForProvider(decision.provider.id, settings),
+          locale,
           signal: controller.signal,
         });
+
+        // Pre-decode during background prefetch when Web Audio is already initialized so
+        // transitioning to the next sentence starts instantaneously with zero decode gap.
+        let decoded: AudioBuffer | undefined;
+        if (preDecode && !this.customPlayer && this.audioCtx && !controller.signal.aborted) {
+          try {
+            decoded = await this.decodePayload(this.audioCtx, payload);
+          } catch {
+            // Fall back to decoding at playback time if pre-decode fails.
+          }
+        }
+
         const item: SynthesizedItem = {
           payload,
+          decoded,
           providerId: decision.provider.id,
           notice: decision.noticeMessage,
         };
@@ -212,7 +234,7 @@ export class StreamingAudioQueue {
             }
             if (nextPos === null) break;
             try {
-              await synthesizeAt(nextPos);
+              await synthesizeAt(nextPos, undefined, true);
             } catch {
               // Stop background prefetching on provider error; foreground loop will handle fallback.
               break;
@@ -260,7 +282,7 @@ export class StreamingAudioQueue {
 
           let item: SynthesizedItem;
           try {
-            item = await synthesizeAt(pos);
+            item = await synthesizeAt(pos, decision, false);
             readyCache.delete(pos);
           } catch (err) {
             if (controller.signal.aborted || runId !== this.generation) return;
@@ -272,11 +294,16 @@ export class StreamingAudioQueue {
                 activeEngine: 'web-speech',
                 status: 'playing',
                 noticeMessage: formatSynthesisFallbackNotice(
-                  err instanceof Error ? err.message : '网络异常',
+                  err instanceof Error ? err.message : getMessages(locale).common.networkError,
+                  locale,
                 ),
               });
               this.activeDirectProvider = fallback;
-              await fallback.speakDirect(chunk, { rate: this.rate, signal: controller.signal });
+              await fallback.speakDirect(chunk, {
+                rate: this.rate,
+                locale,
+                signal: controller.signal,
+              });
               this.activeDirectProvider = null;
               continue;
             }
@@ -304,6 +331,7 @@ export class StreamingAudioQueue {
           this.activeDirectProvider = decision.provider;
           await decision.provider.speakDirect(chunk, {
             rate: this.rate,
+            locale,
             signal: controller.signal,
           });
           this.activeDirectProvider = null;
@@ -358,11 +386,21 @@ export class StreamingAudioQueue {
       return;
     }
 
-    await this.playPayload(item.payload, signal, notifyStarted);
+    await this.playPayload(item.payload, item.decoded, signal, notifyStarted);
+  }
+
+  private async decodePayload(ctx: AudioContext, payload: AudioPayload): Promise<AudioBuffer> {
+    if (payload.kind === 'pcm') {
+      const buf = ctx.createBuffer(1, payload.samples.length, payload.sampleRate);
+      buf.getChannelData(0).set(payload.samples);
+      return buf;
+    }
+    return ctx.decodeAudioData(payload.buffer);
   }
 
   private async playPayload(
     payload: AudioPayload,
+    preDecoded: AudioBuffer | undefined,
     signal: AbortSignal,
     onStarted: () => void,
   ): Promise<void> {
@@ -371,17 +409,12 @@ export class StreamingAudioQueue {
       await ctx.resume();
     }
 
-    let decoded: AudioBuffer;
-    if (payload.kind === 'pcm') {
-      if (payload.samples.length === 0) {
-        onStarted();
-        return;
-      }
-      decoded = ctx.createBuffer(1, payload.samples.length, payload.sampleRate);
-      decoded.getChannelData(0).set(payload.samples);
-    } else {
-      decoded = await ctx.decodeAudioData(payload.buffer.slice(0));
+    if (payload.kind === 'pcm' && payload.samples.length === 0) {
+      onStarted();
+      return;
     }
+
+    const decoded = preDecoded ?? (await this.decodePayload(ctx, payload));
 
     if (signal.aborted) return;
 

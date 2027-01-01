@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CLOUD_TTS_PRESETS, LLM_PROVIDER_PRESETS } from '../src/shared/catalog';
+import { MESSAGES } from '../src/shared/i18n';
 import {
   applyModelStatusToSnapshot,
   createEmptySnapshot,
@@ -210,6 +211,10 @@ describe('plain-wording UI vocabulary and edge-rendering guardrails', () => {
       ...Object.values(ENGINE_SHORT_LABELS),
       ...Object.values(ENGINE_FRIENDLY_LABELS),
       ...Object.values(STATUS_PHASE_LABELS),
+      ...Object.values(MESSAGES.en.routingModes),
+      ...Object.values(MESSAGES.en.engineShort),
+      ...Object.values(MESSAGES.en.engineFriendly),
+      ...Object.values(MESSAGES.en.statusPhase),
     ];
 
     for (const label of allLabels) {
@@ -224,11 +229,15 @@ describe('plain-wording UI vocabulary and edge-rendering guardrails', () => {
     for (const preset of CLOUD_TTS_PRESETS) {
       const texts = [
         preset.label,
+        preset.labelEn,
         preset.shortLabel,
+        preset.shortLabelEn,
         preset.costHint,
+        preset.costHintEn,
         preset.voicePlaceholder ?? '',
-        ...preset.models.map((m) => m.label),
-        ...preset.voices.map((v) => v.label),
+        preset.voicePlaceholderEn ?? '',
+        ...preset.models.flatMap((m) => [m.label, m.labelEn ?? '']),
+        ...preset.voices.flatMap((v) => [v.label, v.labelEn ?? '']),
       ];
       for (const text of texts) {
         for (const rule of UI_BANNED_RULES) {
@@ -242,7 +251,11 @@ describe('plain-wording UI vocabulary and edge-rendering guardrails', () => {
     }
 
     for (const preset of LLM_PROVIDER_PRESETS) {
-      const texts = [preset.label, ...preset.models.map((m) => m.label)];
+      const texts = [
+        preset.label,
+        preset.labelEn,
+        ...preset.models.flatMap((m) => [m.label, m.labelEn ?? '']),
+      ];
       for (const text of texts) {
         for (const rule of UI_BANNED_RULES) {
           expect(containsBannedTerm(text, rule), `LLM preset ${preset.id} hit "${rule.term}"`).toBe(false);
@@ -392,8 +405,12 @@ describe('plain-wording UI vocabulary and edge-rendering guardrails', () => {
   });
 
   it('verifies quoted UI button/section references match rendered controls verbatim in Side Panel', () => {
-    const appSource = readFileSync(resolve('entrypoints/sidepanel/App.tsx'), 'utf8');
-    const referencedLabels = [
+    const appSource =
+      readFileSync(resolve('entrypoints/sidepanel/App.tsx'), 'utf8') +
+      '\n' +
+      readFileSync(resolve('entrypoints/sidepanel/SettingsTab.tsx'), 'utf8');
+    const i18nSource = readFileSync(resolve('src/shared/i18n.ts'), 'utf8');
+    const referencedZhLabels = [
       '正文',
       '设置',
       '开始朗读',
@@ -402,13 +419,39 @@ describe('plain-wording UI vocabulary and edge-rendering guardrails', () => {
       '测试可用性',
       '下载 Gemini Nano',
     ];
-    for (const label of referencedLabels) {
-      expect(appSource, `Rendered Side Panel must contain "${label}"`).toContain(label);
+    for (const label of referencedZhLabels) {
+      expect(i18nSource, `i18n zh catalog must contain "${label}"`).toContain(label);
+    }
+
+    const referencedEnLabels = [
+      'Article',
+      'Settings',
+      'Start Reading',
+      'AI Filter',
+      'AI Content Filter (Optional)',
+      'Test Availability',
+      'Download Gemini Nano',
+    ];
+    for (const label of referencedEnLabels) {
+      expect(i18nSource, `i18n en catalog must contain "${label}"`).toContain(label);
+    }
+
+    for (const keyRef of [
+      'm().header.tabReader',
+      'm().header.tabSettings',
+      'm().reader.startReading',
+      'm().reader.aiFilter',
+      'm().settings.aiDrawerTitle',
+      'm().settings.testAvailability',
+      'm().settings.downloadGeminiNano',
+    ]) {
+      expect(appSource, `Rendered Side Panel must bind ${keyRef}`).toContain(keyRef);
     }
 
     // Ensure no raw Markdown backticks appear inside JSX visible text in UI components.
     for (const tsxFile of [
       'entrypoints/sidepanel/App.tsx',
+      'entrypoints/sidepanel/SettingsTab.tsx',
       'src/ui/FloatingPlayer.tsx',
       'src/ui/NoticeBanner.tsx',
     ]) {
@@ -423,11 +466,20 @@ describe('plain-wording UI vocabulary and edge-rendering guardrails', () => {
   it('prevents banned UI terms and broken punctuation from regressing across all user-facing files', () => {
     const uiFiles = [
       'entrypoints/sidepanel/App.tsx',
+      'entrypoints/sidepanel/SettingsTab.tsx',
       'entrypoints/background.ts',
       'entrypoints/offscreen/main.ts',
       'entrypoints/reader.content/index.tsx',
+      'entrypoints/extractor.ts',
       'src/ui/FloatingPlayer.tsx',
       'src/ui/NoticeBanner.tsx',
+      'src/ui/InfoTooltip.tsx',
+      'src/ui/AudioWaveform.tsx',
+      'src/ui/AgentLoader.tsx',
+      'src/ui/agent-loader-engine.ts',
+      'src/shared/i18n.ts',
+      'src/shared/theme.ts',
+      'src/shared/model-info.ts',
       'src/shared/state-transitions.ts',
       'src/shared/catalog.ts',
       'src/tts/provider.ts',
@@ -444,6 +496,8 @@ describe('plain-wording UI vocabulary and edge-rendering guardrails', () => {
       'src/extractor/dom-extractor.ts',
       'src/extractor/speech-preprocessor.ts',
       'wxt.config.ts',
+      'public/_locales/en/messages.json',
+      'public/_locales/zh_CN/messages.json',
     ];
 
     for (const relPath of uiFiles) {

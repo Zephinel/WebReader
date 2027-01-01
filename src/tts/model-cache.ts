@@ -39,13 +39,30 @@ function createOpfsStore(): ModelBinaryStore | null {
     return null;
   }
 
-  async function getModelDir(create: boolean): Promise<FileSystemDirectoryHandle | null> {
-    try {
-      const root = await navigator.storage.getDirectory();
-      return await root.getDirectoryHandle(MODEL_CACHE_DIR, { create });
-    } catch {
-      return null;
+  let cachedDirPromise: Promise<FileSystemDirectoryHandle | null> | null = null;
+
+  function getModelDir(create: boolean): Promise<FileSystemDirectoryHandle | null> {
+    if (!create && cachedDirPromise) return cachedDirPromise;
+    const p = (async () => {
+      try {
+        const root = await navigator.storage.getDirectory();
+        return await root.getDirectoryHandle(MODEL_CACHE_DIR, { create });
+      } catch {
+        return null;
+      }
+    })();
+    if (create) {
+      cachedDirPromise = p.then((dir) => {
+        if (!dir) cachedDirPromise = null;
+        return dir;
+      });
+      return cachedDirPromise;
     }
+    cachedDirPromise = p.then((dir) => {
+      if (!dir) cachedDirPromise = null;
+      return dir;
+    });
+    return cachedDirPromise;
   }
 
   return {
@@ -172,7 +189,7 @@ function createCacheApiStore(): ModelBinaryStore | null {
         const res = await cache.match(req);
         if (!res) continue;
         const headerLen = Number(res.headers.get('Content-Length') ?? '0');
-        const size = headerLen > 0 ? headerLen : (await res.arrayBuffer()).byteLength;
+        const size = headerLen > 0 ? headerLen : (await res.blob()).size;
         const rawKey = decodeURIComponent(req.url.split('/models/')[1] ?? req.url);
         items.push({ key: rawKey, size });
       }
@@ -417,4 +434,78 @@ export async function clearCacheApiEntries(
   } catch {
     // Ignore cache API errors.
   }
+}
+
+const MILI_YOMI_FILE = 'mili-yomi-zh-q4_1.gguf';
+const MILI_ESTIMATED_BYTES = 7_023_776;
+const KOKORO_FP32_BYTES = 339_369_442;
+const KOKORO_Q8_BYTES = 127_356_597;
+
+/**
+ * Lightweight, zero-WASM inspection of local on-device model caches directly from
+ * OPFS / Cache API. Allows Side Panel to display accurate model status without
+ * spawning an Offscreen Document or TTS Web Worker when idle.
+ */
+export async function inspectLocalModelStatuses(
+  localModels: { miliVoice: string; kokoroDevice: 'auto' | 'webgpu' | 'wasm' },
+): Promise<import('../shared/types').LocalModelStatusMap> {
+  const store = createDefaultModelStore();
+  const voiceFile = `mili-tts-zh-${localModels.miliVoice || 'suqing'}-q8_0.gguf`;
+
+  let useWebGpu = false;
+  if (localModels.kokoroDevice !== 'wasm' && typeof navigator !== 'undefined') {
+    const nav = navigator as Navigator & { gpu?: { requestAdapter(): Promise<unknown | null> } };
+    if (nav.gpu?.requestAdapter) {
+      useWebGpu = Boolean(await nav.gpu.requestAdapter().catch(() => null));
+    }
+  }
+
+  const kokoroFragment = useWebGpu
+    ? 'Kokoro-82M-v1.1-zh-ONNX/resolve/main/onnx/model.onnx'
+    : 'Kokoro-82M-v1.1-zh-ONNX/resolve/main/onnx/model_quantized.onnx';
+  const kokoroEstimated = useWebGpu ? KOKORO_FP32_BYTES : KOKORO_Q8_BYTES;
+
+  const [miliItems, tfCache, voicesCache] = await Promise.all([
+    store.list().catch(() => []),
+    measureCacheApiBytes(TRANSFORMERS_CACHE, 'Kokoro-82M-v1.1-zh-ONNX', kokoroFragment),
+    measureCacheApiBytes(KOKORO_VOICES_CACHE),
+  ]);
+
+  let miliBytes = 0;
+  let hasYomi = false;
+  let hasVoice = false;
+  for (const item of miliItems) {
+    if (item.key.startsWith('mili-')) {
+      miliBytes += item.size;
+      if (item.key === MILI_YOMI_FILE) hasYomi = true;
+      if (item.key === voiceFile) hasVoice = true;
+    }
+  }
+  const miliReady = hasYomi && hasVoice;
+
+  const kokoroBytes = tfCache.bytes + voicesCache.bytes;
+  const kokoroReady = tfCache.hasRequiredFragment;
+
+  return {
+    'mili-tts': {
+      id: 'mili-tts',
+      label: 'mili-tts',
+      status: miliReady ? 'ready' : 'not-downloaded',
+      progress: miliReady ? 1 : 0,
+      cachedBytes: miliBytes,
+      estimatedBytes: MILI_ESTIMATED_BYTES,
+      backend: 'wasm-simd',
+      errorMessage: null,
+    },
+    kokoro: {
+      id: 'kokoro',
+      label: 'Kokoro-82M-v1.1-zh',
+      status: kokoroReady ? 'ready' : 'not-downloaded',
+      progress: kokoroReady ? 1 : 0,
+      cachedBytes: kokoroBytes,
+      estimatedBytes: kokoroEstimated,
+      backend: kokoroReady ? (useWebGpu ? 'webgpu-fp32' : 'wasm-q8') : undefined,
+      errorMessage: null,
+    },
+  };
 }
