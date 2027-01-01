@@ -1,10 +1,12 @@
 import { createEffect, createSignal, Show } from 'solid-js';
-import type { ActiveNotice } from '../shared/types';
+import { getMessages } from '../shared/i18n';
+import type { ActiveNotice, UiLocale } from '../shared/types';
 
 export interface NoticeBannerProps {
   notice: ActiveNotice | null;
   errorMessage: string | null;
   variant?: 'bar' | 'pill';
+  locale?: UiLocale;
 }
 
 /**
@@ -15,6 +17,8 @@ export interface NoticeBannerProps {
 export function NoticeBanner(props: NoticeBannerProps) {
   const [expired, setExpired] = createSignal(false);
   const [dismissedKey, setDismissedKey] = createSignal<string | null>(null);
+
+  const m = () => getMessages(props.locale ?? 'zh');
 
   const noticeKey = () => {
     if (props.errorMessage) return `err:${props.errorMessage}`;
@@ -62,10 +66,13 @@ export function NoticeBanner(props: NoticeBannerProps) {
           {
             'rounded-xl border px-3 py-2 shadow-lg backdrop-blur-md': isPill(),
             'border-b px-4 py-2': !isPill(),
-            'border-red-500/45 bg-red-950/90 text-red-100': kind() === 'error',
-            'border-emerald-500/40 bg-emerald-950/85 text-emerald-100': kind() === 'success',
-            'border-sky-500/40 bg-sky-950/85 text-sky-100': kind() === 'info',
-            'border-amber-500/40 bg-zinc-900/95 text-amber-200':
+            'border-red-300 bg-red-50/95 text-red-900 dark:border-red-500/45 dark:bg-red-950/90 dark:text-red-100':
+              kind() === 'error',
+            'border-emerald-300 bg-emerald-50/95 text-emerald-900 dark:border-emerald-500/40 dark:bg-emerald-950/85 dark:text-emerald-100':
+              kind() === 'success',
+            'border-sky-300 bg-sky-50/95 text-sky-900 dark:border-sky-500/40 dark:bg-sky-950/85 dark:text-sky-100':
+              kind() === 'info',
+            'border-amber-300 bg-amber-50/96 text-amber-950 dark:border-amber-500/40 dark:bg-zinc-900/95 dark:text-amber-200':
               kind() === 'progress' || kind() === 'warning',
           },
         ]}
@@ -76,11 +83,11 @@ export function NoticeBanner(props: NoticeBannerProps) {
               class={[
                 'h-1.5 w-1.5 shrink-0 rounded-full',
                 {
-                  'bg-red-400': kind() === 'error',
-                  'bg-emerald-400': kind() === 'success',
-                  'animate-pulse bg-sky-400': kind() === 'info',
-                  'animate-pulse bg-amber-400': kind() === 'progress',
-                  'bg-amber-400': kind() === 'warning',
+                  'bg-red-500 dark:bg-red-400': kind() === 'error',
+                  'bg-emerald-500 dark:bg-emerald-400': kind() === 'success',
+                  'animate-pulse bg-sky-500 dark:bg-sky-400': kind() === 'info',
+                  'animate-pulse bg-amber-500 dark:bg-amber-400': kind() === 'progress',
+                  'bg-amber-500 dark:bg-amber-400': kind() === 'warning',
                 },
               ]}
             />
@@ -89,7 +96,7 @@ export function NoticeBanner(props: NoticeBannerProps) {
           <Show when={kind() === 'warning' || kind() === 'error'}>
             <button
               type="button"
-              title="关闭提示"
+              title={m().common.closeNotice}
               onClick={() => setDismissedKey(noticeKey())}
               class="shrink-0 rounded px-1 text-[11px] opacity-70 hover:opacity-100"
             >
@@ -99,9 +106,9 @@ export function NoticeBanner(props: NoticeBannerProps) {
         </div>
 
         <Show when={kind() === 'progress' && progressPct() !== null}>
-          <div class="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-zinc-800">
+          <div class="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-amber-200/80 dark:bg-zinc-800">
             <div
-              class="h-full bg-amber-400 transition-all duration-150"
+              class="h-full bg-amber-500 transition-all duration-150 dark:bg-amber-400"
               style={{ width: `${progressPct()}%` }}
             />
           </div>

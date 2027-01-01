@@ -1,1 +1,255 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *));
+
+@property --wr-shell-r {
+  syntax: "<length>";
+  initial-value: 24px;
+  inherits: true;
+}
+
+.wr-morph-shell {
+  transition:
+    width 350ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 350ms cubic-bezier(0.22, 1, 0.36, 1),
+    --wr-shell-r 350ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 350ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes wr-spin-gpu {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes wr-sparkle-twinkle {
+  0% {
+    transform: scale(0.96) rotate(0deg);
+  }
+  50% {
+    transform: scale(0.76) rotate(45deg);
+  }
+  100% {
+    transform: scale(0.96) rotate(90deg);
+  }
+}
+
+@keyframes wr-bar-ripple-expand {
+  0% {
+    inset: 0px;
+    border-radius: var(--wr-shell-r, 18px);
+    opacity: 0.62;
+  }
+  100% {
+    inset: -14px;
+    border-radius: calc(var(--wr-shell-r, 18px) + 14px);
+    opacity: 0;
+  }
+}
+
+@keyframes wr-status-shimmer-sweep {
+  0% {
+    background-position: 140% 0;
+  }
+  100% {
+    background-position: -60% 0;
+  }
+}
+
+@keyframes wr-tooltip-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes wr-wave-1 {
+  0%, 100% { transform: scaleY(0.32); }
+  45% { transform: scaleY(0.95); }
+  75% { transform: scaleY(0.5); }
+}
+
+@keyframes wr-wave-2 {
+  0%, 100% { transform: scaleY(0.55); }
+  30% { transform: scaleY(0.28); }
+  65% { transform: scaleY(1); }
+}
+
+@keyframes wr-wave-3 {
+  0%, 100% { transform: scaleY(0.88); }
+  40% { transform: scaleY(0.35); }
+  75% { transform: scaleY(0.96); }
+}
+
+@keyframes wr-wave-4 {
+  0%, 100% { transform: scaleY(0.4); }
+  35% { transform: scaleY(0.92); }
+  70% { transform: scaleY(0.3); }
+}
+
+@keyframes wr-wave-5 {
+  0%, 100% { transform: scaleY(0.62); }
+  50% { transform: scaleY(0.26); }
+  80% { transform: scaleY(0.84); }
+}
+
+/* 100% GPU-composited rotating conic border: avoids per-frame @property gradient repaints. */
+.wr-rainbow-sweep {
+  padding: 1.5px;
+  border-radius: var(--wr-shell-r, 18px);
+  overflow: hidden;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+
+.wr-rainbow-sweep::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 520px;
+  height: 520px;
+  margin-left: -260px;
+  margin-top: -260px;
+  will-change: transform;
+  background: conic-gradient(
+    transparent 0deg 22deg,
+    rgba(245, 158, 11, 0.9) 50deg,
+    rgba(244, 63, 94, 0.78) 78deg,
+    rgba(168, 85, 247, 0.78) 104deg,
+    transparent 134deg 202deg,
+    rgba(56, 189, 248, 0.8) 230deg,
+    rgba(16, 185, 129, 0.8) 258deg,
+    rgba(245, 158, 11, 0.88) 284deg,
+    transparent 314deg 360deg
+  );
+  animation: wr-spin-gpu 3.2s linear infinite;
+}
+
+.wr-rainbow-sweep-glow {
+  border-radius: calc(var(--wr-shell-r, 18px) + 3px);
+  overflow: hidden;
+}
+
+.wr-rainbow-sweep-glow::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 520px;
+  height: 520px;
+  margin-left: -260px;
+  margin-top: -260px;
+  will-change: transform;
+  background: conic-gradient(
+    transparent 0deg 24deg,
+    rgba(245, 158, 11, 0.44) 52deg,
+    rgba(244, 63, 94, 0.38) 78deg,
+    rgba(168, 85, 247, 0.38) 104deg,
+    transparent 134deg 204deg,
+    rgba(56, 189, 248, 0.4) 232deg,
+    rgba(16, 185, 129, 0.4) 258deg,
+    rgba(245, 158, 11, 0.44) 284deg,
+    transparent 314deg 360deg
+  );
+  animation: wr-spin-gpu 3.2s linear infinite;
+}
+
+/* Pixel-offset concentric ripple ring: stays 100% speed-locked to morphing shell from 48px circle to 464px bar. */
+.wr-bar-ripple-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--wr-shell-r, 18px);
+  padding: 3.5px;
+  background: conic-gradient(
+    rgba(245, 158, 11, 0.78),
+    rgba(244, 63, 94, 0.68),
+    rgba(168, 85, 247, 0.68),
+    rgba(56, 189, 248, 0.72),
+    rgba(16, 185, 129, 0.72),
+    rgba(245, 158, 11, 0.78)
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  animation: wr-bar-ripple-expand 2.4s cubic-bezier(0, 0.2, 0.8, 1) infinite;
+}
+
+.wr-bar-ripple-ring-2 {
+  animation-delay: -1.2s;
+}
+
+.wr-status-shimmer {
+  background-image: linear-gradient(
+    105deg,
+    currentColor 0%,
+    currentColor 38%,
+    rgba(245, 158, 11, 0.95) 50%,
+    currentColor 62%,
+    currentColor 100%
+  );
+  background-size: 240% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: wr-status-shimmer-sweep 2.2s ease-in-out infinite;
+}
+
+.dark .wr-status-shimmer,
+[data-theme="dark"] .wr-status-shimmer {
+  background-image: linear-gradient(
+    105deg,
+    currentColor 0%,
+    currentColor 38%,
+    #ffffff 50%,
+    currentColor 62%,
+    currentColor 100%
+  );
+}
+
+.wr-sparkle-twinkle {
+  animation: wr-sparkle-twinkle 2.8s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+.wr-tooltip-enter {
+  animation: wr-tooltip-in 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.wr-wave-bar {
+  transform-origin: center bottom;
+}
+
+.wr-wave-bar-0 { will-change: transform; animation: wr-wave-1 var(--wr-wave-dur, 0.9s) ease-in-out infinite; }
+.wr-wave-bar-1 { will-change: transform; animation: wr-wave-2 calc(var(--wr-wave-dur, 0.9s) * 0.86) ease-in-out infinite; }
+.wr-wave-bar-2 { will-change: transform; animation: wr-wave-3 calc(var(--wr-wave-dur, 0.9s) * 1.08) ease-in-out infinite; }
+.wr-wave-bar-3 { will-change: transform; animation: wr-wave-4 calc(var(--wr-wave-dur, 0.9s) * 0.92) ease-in-out infinite; }
+.wr-wave-bar-4 { will-change: transform; animation: wr-wave-5 calc(var(--wr-wave-dur, 0.9s) * 1.02) ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .wr-rainbow-sweep::before,
+  .wr-rainbow-sweep-glow::before,
+  .wr-bar-ripple-ring,
+  .wr-sparkle-twinkle {
+    animation-duration: 5s;
+  }
+  .wr-status-shimmer {
+    animation: none;
+    background-image: none;
+    -webkit-text-fill-color: currentColor;
+  }
+  .wr-wave-bar-0,
+  .wr-wave-bar-1,
+  .wr-wave-bar-2,
+  .wr-wave-bar-3,
+  .wr-wave-bar-4 {
+    animation: none;
+    will-change: auto;
+  }
+}
