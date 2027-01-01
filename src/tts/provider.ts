@@ -1,13 +1,16 @@
+import { getMessages, resolveUiLocale } from '../shared/i18n';
 import type {
   LocalModelStatus,
   SpeechChunk,
   TtsProviderId,
+  UiLocale,
   WebReaderSettings,
 } from '../shared/types';
 
 export interface SynthesizeOptions {
   rate: number;
   voice?: string;
+  locale?: UiLocale;
   signal: AbortSignal;
 }
 
@@ -80,9 +83,11 @@ export class TtsRouter {
   }
 
   async resolve(chunk: SpeechChunk, settings: WebReaderSettings): Promise<RouteDecision> {
+    const locale = resolveUiLocale(settings.language);
+    const m = getMessages(locale);
     const fallback = this.providers.get('web-speech');
     if (!fallback) {
-      throw new Error('系统语音引擎不可用');
+      throw new Error(m.runtime.routerNoSystemVoice);
     }
 
     // Explicit provider selection
@@ -96,9 +101,10 @@ export class TtsRouter {
       // trigger background download while speaking immediately via Web Speech.
       if (selected?.downloadModel) {
         this.onAutoDownload?.(selected);
+        const engineLabel = m.engineFriendly[selected.id] ?? selected.label;
         return {
           provider: fallback,
-          noticeMessage: `正在后台准备 ${selected.label}，先用系统语音朗读，完成后自动切换`,
+          noticeMessage: m.runtime.routerPreparingBg(engineLabel),
         };
       }
 
@@ -106,12 +112,14 @@ export class TtsRouter {
         provider: fallback,
         noticeMessage:
           settings.routingMode === 'web-speech'
-            ? '当前浏览器不支持系统语音朗读'
+            ? m.runtime.routerSystemVoiceUnsupported
             : settings.routingMode === 'sidecar'
-              ? '本机加速未连接，已改用系统语音朗读'
+              ? m.runtime.routerLocalOffline
               : settings.routingMode === 'cloud-tts'
-                ? '云端 TTS 配置不完整（请检查接口地址、模型与 API Key），已改用系统语音朗读'
-                : `${selected?.label ?? settings.routingMode} 尚未就绪，已改用系统语音朗读`,
+                ? m.runtime.routerCloudIncomplete
+                : m.runtime.routerEngineNotReady(
+                    selected ? (m.engineFriendly[selected.id] ?? selected.label) : settings.routingMode,
+                  ),
       };
     }
 

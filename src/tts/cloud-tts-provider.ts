@@ -1,5 +1,6 @@
 import { resolveCloudTtsPreset } from '../shared/catalog';
-import type { CloudTtsConfig, SpeechChunk } from '../shared/types';
+import { pickLocaleText } from '../shared/i18n';
+import type { CloudTtsConfig, SpeechChunk, UiLocale } from '../shared/types';
 import type { AudioPayload, SynthesizeOptions, TtsProvider } from './provider';
 
 export interface CloudTtsHealthResult {
@@ -112,15 +113,22 @@ export class CloudTtsProvider implements TtsProvider {
   }
 
   async synthesize(chunk: SpeechChunk, opts: SynthesizeOptions): Promise<AudioPayload> {
+    const locale = opts.locale ?? 'zh';
     const cfg = this.getConfig();
     if (!cfg.baseUrl.trim()) {
-      throw new Error('请先填写云端 TTS 接口地址');
+      throw new Error(
+        pickLocaleText(locale, '请先填写云端 TTS 接口地址', 'Enter the Cloud TTS Endpoint URL first'),
+      );
     }
     if (!cfg.model.trim()) {
-      throw new Error('请先选择或填写云端 TTS 模型');
+      throw new Error(
+        pickLocaleText(locale, '请先选择或填写云端 TTS 模型', 'Select or enter a Cloud TTS model first'),
+      );
     }
     if (!cfg.apiKey.trim() && cfg.presetId !== 'custom') {
-      throw new Error('请先填写云端 TTS API Key');
+      throw new Error(
+        pickLocaleText(locale, '请先填写云端 TTS API Key', 'Enter your Cloud TTS API Key first'),
+      );
     }
 
     switch (cfg.protocol) {
@@ -179,16 +187,23 @@ export class CloudTtsProvider implements TtsProvider {
       body: JSON.stringify(payload),
     });
 
+    const locale = opts.locale ?? 'zh';
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
       throw new Error(
-        `云端 TTS 请求失败，HTTP ${res.status}${errText ? `：${errText.slice(0, 260)}` : ''}`,
+        pickLocaleText(
+          locale,
+          `云端 TTS 请求失败，HTTP ${res.status}${errText ? `：${errText.slice(0, 260)}` : ''}`,
+          `Cloud TTS request failed (HTTP ${res.status})${errText ? `: ${errText.slice(0, 260)}` : ''}`,
+        ),
       );
     }
 
     const buffer = await res.arrayBuffer();
     if (buffer.byteLength === 0) {
-      throw new Error('云端 TTS 返回了空音频数据');
+      throw new Error(
+        pickLocaleText(locale, '云端 TTS 返回了空音频数据', 'Cloud TTS returned empty audio'),
+      );
     }
     const headerMime = res.headers.get('content-type')?.split(';')[0]?.trim();
     const mimeType =
@@ -239,12 +254,23 @@ export class CloudTtsProvider implements TtsProvider {
       body: JSON.stringify(body),
     });
 
+    const locale = opts.locale ?? 'zh';
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
       const regionHint =
-        res.status === 401 ? '（北京区与新加坡区 API Key 不通用）' : '';
+        res.status === 401
+          ? pickLocaleText(
+              locale,
+              '（北京区与新加坡区 API Key 不通用）',
+              ' (Beijing and Singapore API keys are not interchangeable)',
+            )
+          : '';
       throw new Error(
-        `阿里云百炼请求失败，HTTP ${res.status}${regionHint}${errText ? `：${errText.slice(0, 260)}` : ''}`,
+        pickLocaleText(
+          locale,
+          `阿里云百炼请求失败，HTTP ${res.status}${regionHint}${errText ? `：${errText.slice(0, 260)}` : ''}`,
+          `Alibaba DashScope request failed, HTTP ${res.status}${regionHint}${errText ? `: ${errText.slice(0, 260)}` : ''}`,
+        ),
       );
     }
 
@@ -282,11 +308,19 @@ export class CloudTtsProvider implements TtsProvider {
         signal: opts.signal,
       });
       if (!audioRes.ok) {
-        throw new Error(`下载百炼合成音频失败 (HTTP ${audioRes.status})`);
+        throw new Error(
+          pickLocaleText(
+            locale,
+            `下载百炼合成音频失败 (HTTP ${audioRes.status})`,
+            `Failed to download DashScope audio (HTTP ${audioRes.status})`,
+          ),
+        );
       }
       const buffer = await audioRes.arrayBuffer();
       if (buffer.byteLength === 0) {
-        throw new Error('百炼返回的音频文件为空');
+        throw new Error(
+          pickLocaleText(locale, '百炼返回的音频文件为空', 'DashScope returned an empty audio file'),
+        );
       }
       const audioHeaderMime = audioRes.headers.get('content-type')?.split(';')[0]?.trim();
       const mimeType =
@@ -297,7 +331,11 @@ export class CloudTtsProvider implements TtsProvider {
     }
 
     throw new Error(
-      `阿里云百炼未返回音频数据${data.message ? `：${data.message}` : data.code ? ` (${data.code})` : ''}`,
+      pickLocaleText(
+        locale,
+        `阿里云百炼未返回音频数据${data.message ? `：${data.message}` : data.code ? ` (${data.code})` : ''}`,
+        `Alibaba DashScope returned no audio data${data.message ? `: ${data.message}` : data.code ? ` (${data.code})` : ''}`,
+      ),
     );
   }
 
@@ -337,16 +375,23 @@ export class CloudTtsProvider implements TtsProvider {
       body: JSON.stringify(body),
     });
 
+    const locale = opts.locale ?? 'zh';
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
       throw new Error(
-        `Fish Audio 请求失败，HTTP ${res.status}${errText ? `：${errText.slice(0, 260)}` : ''}`,
+        pickLocaleText(
+          locale,
+          `Fish Audio 请求失败，HTTP ${res.status}${errText ? `：${errText.slice(0, 260)}` : ''}`,
+          `Fish Audio request failed (HTTP ${res.status})${errText ? `: ${errText.slice(0, 260)}` : ''}`,
+        ),
       );
     }
 
     const buffer = await res.arrayBuffer();
     if (buffer.byteLength === 0) {
-      throw new Error('Fish Audio 返回了空音频数据');
+      throw new Error(
+        pickLocaleText(locale, 'Fish Audio 返回了空音频数据', 'Fish Audio returned empty audio'),
+      );
     }
     return {
       kind: 'encoded',
@@ -364,6 +409,7 @@ export class CloudTtsProvider implements TtsProvider {
 export async function testCloudTtsConnection(
   config: CloudTtsConfig,
   fetchImpl: typeof fetch = (...args) => globalThis.fetch(...args),
+  locale: UiLocale = 'zh',
 ): Promise<CloudTtsHealthResult> {
   const startedAt = Date.now();
   const preset = resolveCloudTtsPreset(config);
@@ -374,13 +420,25 @@ export async function testCloudTtsConnection(
   };
 
   if (!effectiveConfig.baseUrl) {
-    return { ok: false, message: '请先填写接口地址', latencyMs: 0 };
+    return {
+      ok: false,
+      message: pickLocaleText(locale, '请先填写接口地址', 'Enter Endpoint URL first'),
+      latencyMs: 0,
+    };
   }
   if (!effectiveConfig.model.trim()) {
-    return { ok: false, message: '请先选择或填写模型名称', latencyMs: 0 };
+    return {
+      ok: false,
+      message: pickLocaleText(locale, '请先选择或填写模型名称', 'Select or enter a model name first'),
+      latencyMs: 0,
+    };
   }
   if (!effectiveConfig.apiKey.trim() && effectiveConfig.presetId !== 'custom') {
-    return { ok: false, message: '请先填写 API Key', latencyMs: 0 };
+    return {
+      ok: false,
+      message: pickLocaleText(locale, '请先填写 API Key', 'Enter API Key first'),
+      latencyMs: 0,
+    };
   }
 
   const controller = new AbortController();
@@ -392,21 +450,34 @@ export async function testCloudTtsConnection(
       index: 0,
       blockId: 'sample',
       sentenceIndex: 0,
-      text: '你好，WebReader 云端语音已就绪。',
-      lang: 'mixed',
+      text: pickLocaleText(
+        locale,
+        '你好，WebReader 云端语音已就绪。',
+        'Hello, WebReader Cloud TTS is ready.',
+      ),
+      lang: locale === 'en' ? 'en' : 'mixed',
     };
     const payload = await provider.synthesize(sampleChunk, {
       rate: 1.0,
+      locale,
       signal: controller.signal,
     });
     const latencyMs = Date.now() - startedAt;
     if (payload.kind !== 'encoded') {
-      return { ok: true, message: `连接成功（${latencyMs} ms）`, latencyMs };
+      return {
+        ok: true,
+        message: pickLocaleText(locale, `连接成功（${latencyMs} ms）`, `Connected (${latencyMs} ms)`),
+        latencyMs,
+      };
     }
     const kb = (payload.buffer.byteLength / 1024).toFixed(1);
     return {
       ok: true,
-      message: `合成成功（${kb} KB · ${latencyMs} ms）`,
+      message: pickLocaleText(
+        locale,
+        `合成成功（${kb} KB · ${latencyMs} ms）`,
+        `Preview ready (${kb} KB · ${latencyMs} ms)`,
+      ),
       latencyMs,
       audio: { buffer: payload.buffer, mimeType: payload.mimeType },
     };
@@ -415,7 +486,7 @@ export async function testCloudTtsConnection(
     const reason =
       err instanceof Error
         ? err.name === 'AbortError'
-          ? '请求超时 (>18s)'
+          ? pickLocaleText(locale, '请求超时 (>18s)', 'Request timed out (>18s)')
           : err.message
         : String(err);
     return {

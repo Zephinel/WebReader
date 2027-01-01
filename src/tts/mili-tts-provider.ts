@@ -1,3 +1,4 @@
+import { pickLocaleText } from '../shared/i18n';
 import type {
   LocalModelStatus,
   LocalModelsConfig,
@@ -307,6 +308,7 @@ export class MiliTtsProvider implements TtsProvider {
   }
 
   async synthesize(chunk: SpeechChunk, opts: SynthesizeOptions): Promise<AudioPayload> {
+    const locale = opts.locale ?? 'zh';
     if (opts.signal.aborted) {
       throw new DOMException('Aborted', 'AbortError');
     }
@@ -317,7 +319,9 @@ export class MiliTtsProvider implements TtsProvider {
       throw new DOMException('Aborted', 'AbortError');
     }
     if (!this.mili) {
-      throw new Error('mili-tts 引擎未初始化');
+      throw new Error(
+        pickLocaleText(locale, 'mili-tts 引擎未初始化', 'mili-tts engine is not initialized'),
+      );
     }
 
     const sentences = JSON.parse(this.mili.read(chunk.text)) as MiliSentence[];
@@ -353,7 +357,13 @@ export class MiliTtsProvider implements TtsProvider {
     }
 
     if (totalSamples === 0) {
-      throw new Error('mili-tts 无法朗读该纯外文/符号片段');
+      throw new Error(
+        pickLocaleText(
+          locale,
+          'mili-tts 无法朗读该纯外文/符号片段',
+          'mili-tts cannot speak this non-Chinese or symbol-only segment',
+        ),
+      );
     }
 
     const merged = new Float32Array(totalSamples);

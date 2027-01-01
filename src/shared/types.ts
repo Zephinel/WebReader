@@ -1,5 +1,13 @@
 export type ChunkLang = 'zh' | 'en' | 'mixed';
 
+export type ThemeMode = 'system' | 'light' | 'dark';
+
+export type ResolvedTheme = 'light' | 'dark';
+
+export type UiLanguageSetting = 'auto' | 'zh' | 'en';
+
+export type UiLocale = 'zh' | 'en';
+
 export type TtsProviderId = 'sidecar' | 'cloud-tts' | 'mili-tts' | 'kokoro' | 'web-speech';
 
 export type LocalModelId = 'mili-tts' | 'kokoro';
@@ -148,6 +156,8 @@ export interface LocalModelStatus {
 export type LocalModelStatusMap = Record<LocalModelId, LocalModelStatus>;
 
 export interface WebReaderSettings {
+  theme: ThemeMode;
+  language: UiLanguageSetting;
   routingMode: TtsRoutingMode;
   playbackRate: number;
   codeBlockPolicy: CodeBlockPolicy;
@@ -160,11 +170,13 @@ export interface WebReaderSettings {
 
 export interface PlaybackSnapshot {
   tabId: number | null;
+  /** Monotonic version incremented whenever `document`, `skippedBlockIds`, or `refinements` change. */
+  docVersion?: number;
   status: PlaybackStatus;
   routingMode: TtsRoutingMode;
   document: ReadableDocument | null;
   chunks: SpeechChunk[];
-  /** Lightweight chunk count used in content-script snapshots where `chunks` array is omitted */
+  /** Lightweight chunk count used in snapshots where `chunks` array is omitted */
   totalChunks?: number;
   currentChunkIndex: number;
   currentBlockId: string | null;
@@ -173,6 +185,26 @@ export interface PlaybackSnapshot {
   skippedBlockIds: string[];
   refinementStatus: RefinementStatus;
   refinements: Record<string, BlockRefinement>;
+  errorMessage: string | null;
+  notice: ActiveNotice | null;
+  noticeMessage: string | null;
+}
+
+/**
+ * Lightweight playback progress delta broadcast on every sentence/status tick
+ * (~250 bytes instead of re-cloning full `document.blocks` and `chunks`).
+ */
+export interface PlaybackTick {
+  tabId: number | null;
+  docVersion: number;
+  status: PlaybackStatus;
+  routingMode: TtsRoutingMode;
+  totalChunks: number;
+  currentChunkIndex: number;
+  currentBlockId: string | null;
+  activeEngine: TtsProviderId | null;
+  activeBackend: string | null;
+  refinementStatus: RefinementStatus;
   errorMessage: string | null;
   notice: ActiveNotice | null;
   noticeMessage: string | null;
@@ -190,6 +222,7 @@ export type RuntimeMessage =
   | { type: 'TOGGLE_SKIP_BLOCK'; blockId: string }
   | { type: 'SET_PLAYBACK_RATE'; rate: number }
   | { type: 'UPDATE_SETTINGS'; patch: Partial<WebReaderSettings> }
+  | { type: 'SYNC_RESOLVED_THEME'; theme: ResolvedTheme }
   | { type: 'GET_STATE'; tabId?: number }
   | { type: 'OPEN_SIDEPANEL' }
   | { type: 'TEST_SIDECAR'; config: SidecarConfig }
@@ -203,7 +236,8 @@ export type RuntimeMessage =
   | { type: 'CLEAR_MODEL_CACHE'; modelId: LocalModelId | 'all' }
   | { type: 'MODEL_STATUS_UPDATED'; statuses: LocalModelStatusMap }
   | { type: 'STATE_UPDATED'; snapshot: PlaybackSnapshot }
-  | { type: 'OFFSCREEN_PLAY'; tabId: number; chunks: SpeechChunk[]; startIndex: number; settings: WebReaderSettings; skippedBlockIds: string[] }
+  | { type: 'STATE_TICK'; tick: PlaybackTick }
+  | { type: 'OFFSCREEN_PLAY'; tabId: number; runId?: number; chunks: SpeechChunk[]; startIndex: number; settings: WebReaderSettings; skippedBlockIds: string[] }
   | { type: 'OFFSCREEN_PAUSE' }
   | { type: 'OFFSCREEN_RESUME' }
   | { type: 'OFFSCREEN_STOP' }
@@ -211,11 +245,12 @@ export type RuntimeMessage =
   | { type: 'OFFSCREEN_GET_MODEL_STATUSES'; settings: WebReaderSettings }
   | { type: 'OFFSCREEN_DOWNLOAD_MODEL'; modelId: LocalModelId; settings: WebReaderSettings }
   | { type: 'OFFSCREEN_CLEAR_MODEL_CACHE'; modelId: LocalModelId | 'all'; settings: WebReaderSettings }
-  | { type: 'OFFSCREEN_REFINE_CONTENT'; document: ReadableDocument; config: LlmConfig }
-  | { type: 'OFFSCREEN_TEST_LLM'; config: LlmConfig }
+  | { type: 'OFFSCREEN_REFINE_CONTENT'; document: ReadableDocument; config: LlmConfig; locale?: UiLocale }
+  | { type: 'OFFSCREEN_TEST_LLM'; config: LlmConfig; locale?: UiLocale }
   | {
       type: 'OFFSCREEN_PROGRESS';
       tabId: number;
+      runId?: number;
       chunkIndex: number;
       blockId: string;
       activeEngine: TtsProviderId;

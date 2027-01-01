@@ -1,5 +1,6 @@
+import { pickLocaleText } from '../shared/i18n';
 import { formatErrorReason } from '../shared/state-transitions';
-import type { SidecarConfig, SpeechChunk } from '../shared/types';
+import type { SidecarConfig, SpeechChunk, UiLocale } from '../shared/types';
 import type { AudioPayload, SynthesizeOptions, TtsProvider } from './provider';
 
 function normalizeBaseUrl(raw: string): string {
@@ -19,13 +20,17 @@ export interface SidecarHealthResult {
 export async function testSidecarConnection(
   config: SidecarConfig,
   fetchImpl: typeof fetch = (...args) => globalThis.fetch(...args),
+  locale: UiLocale = 'zh',
 ): Promise<SidecarHealthResult> {
   const baseUrl = normalizeBaseUrl(config.baseUrl);
   if (!baseUrl) {
     return {
       ok: false,
-      message:
+      message: pickLocaleText(
+        locale,
         '请填写本机加速接口地址（macOS 默认 http://127.0.0.1:8000/v1，Windows 默认 http://127.0.0.1:8880/v1）',
+        'Enter the Local Acceleration Endpoint URL (macOS default http://127.0.0.1:8000/v1, Windows default http://127.0.0.1:8880/v1)',
+      ),
       latencyMs: 0,
     };
   }
@@ -52,22 +57,34 @@ export async function testSidecarConnection(
       // which still confirms the local HTTP port is reachable.
       return {
         ok: true,
-        message: `连接成功（HTTP ${res.status}，${latencyMs} ms）`,
+        message: pickLocaleText(
+          locale,
+          `连接成功（HTTP ${res.status}，${latencyMs} ms）`,
+          `Connected (HTTP ${res.status}, ${latencyMs} ms)`,
+        ),
         latencyMs,
       };
     }
 
     return {
       ok: false,
-      message: `本机服务返回 HTTP ${res.status}，请检查接口地址或 API Key`,
+      message: pickLocaleText(
+        locale,
+        `本机服务返回 HTTP ${res.status}，请检查接口地址或 API Key`,
+        `Local server returned HTTP ${res.status}. Check Endpoint URL or API Key`,
+      ),
       latencyMs,
     };
   } catch (err) {
     const latencyMs = Date.now() - startedAt;
-    const reason = formatErrorReason(err, '连接超时');
+    const reason = formatErrorReason(err, undefined, locale);
     return {
       ok: false,
-      message: `无法连接 ${baseUrl}（${reason}）`,
+      message: pickLocaleText(
+        locale,
+        `无法连接 ${baseUrl}（${reason}）`,
+        `Cannot reach ${baseUrl} (${reason})`,
+      ),
       latencyMs,
     };
   } finally {
@@ -118,10 +135,13 @@ export class OpenAiSidecarProvider implements TtsProvider {
   }
 
   async synthesize(chunk: SpeechChunk, opts: SynthesizeOptions): Promise<AudioPayload> {
+    const locale = opts.locale ?? 'zh';
     const config = this.getConfig();
     const baseUrl = normalizeBaseUrl(config.baseUrl);
     if (!baseUrl) {
-      throw new Error('请先填写本机加速接口地址');
+      throw new Error(
+        pickLocaleText(locale, '请先填写本机加速接口地址', 'Enter the Local Acceleration Endpoint URL first'),
+      );
     }
 
     const headers: Record<string, string> = {
@@ -171,12 +191,20 @@ export class OpenAiSidecarProvider implements TtsProvider {
     if (!res.ok) {
       this.lastHealthy = false;
       this.lastHealthyAt = Date.now();
-      throw new Error(`本机加速请求失败，HTTP ${res.status}`);
+      throw new Error(
+        pickLocaleText(
+          locale,
+          `本机加速请求失败，HTTP ${res.status}`,
+          `Local Acceleration request failed (HTTP ${res.status})`,
+        ),
+      );
     }
 
     const buffer = await res.arrayBuffer();
     if (buffer.byteLength === 0) {
-      throw new Error('本机加速返回了空音频');
+      throw new Error(
+        pickLocaleText(locale, '本机加速返回了空音频', 'Local Acceleration returned empty audio'),
+      );
     }
     const mimeType = res.headers.get('content-type') || 'audio/wav';
     return {

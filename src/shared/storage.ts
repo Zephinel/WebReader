@@ -122,6 +122,8 @@ export const DEFAULT_LLM_CONFIG: LlmConfig = {
 };
 
 export const DEFAULT_SETTINGS: WebReaderSettings = {
+  theme: 'system',
+  language: 'auto',
   routingMode: 'auto',
   playbackRate: 1.0,
   codeBlockPolicy: 'placeholder',
@@ -166,16 +168,45 @@ export function mergeSettings(
   };
 }
 
+let cachedSettings: WebReaderSettings | null = null;
+let inflightLoad: Promise<WebReaderSettings> | null = null;
+let storageListenerAttached = false;
+
+function ensureStorageCacheListener(): void {
+  if (storageListenerAttached) return;
+  if (typeof chrome === 'undefined' || !chrome.storage?.onChanged?.addListener) return;
+  storageListenerAttached = true;
+  chrome.storage.onChanged.addListener((changes, areaName) => {
+    if (areaName !== 'local' || !changes[STORAGE_KEY]) return;
+    const next = changes[STORAGE_KEY].newValue as Partial<WebReaderSettings> | undefined;
+    cachedSettings = next ? mergeSettings(DEFAULT_SETTINGS, next) : createRecommendedSettings();
+  });
+}
+
+/**
+ * Returns the cached `WebReaderSettings` in memory if already hydrated, falling back to
+ * `chrome.storage.local` once per extension context lifecycle and staying synced via
+ * `chrome.storage.onChanged`. Eliminates repeated storage IPC round-trips on hot paths.
+ */
 export async function loadSettings(): Promise<WebReaderSettings> {
   if (typeof chrome === 'undefined' || !chrome.storage?.local) {
     return createRecommendedSettings();
   }
-  const result = await chrome.storage.local.get(STORAGE_KEY);
-  const stored = result[STORAGE_KEY] as Partial<WebReaderSettings> | undefined;
-  if (!stored) {
-    return createRecommendedSettings();
+  ensureStorageCacheListener();
+  if (cachedSettings) return cachedSettings;
+  if (!inflightLoad) {
+    inflightLoad = chrome.storage.local
+      .get(STORAGE_KEY)
+      .then((result) => {
+        const stored = result[STORAGE_KEY] as Partial<WebReaderSettings> | undefined;
+        cachedSettings = stored ? mergeSettings(DEFAULT_SETTINGS, stored) : createRecommendedSettings();
+        return cachedSettings;
+      })
+      .finally(() => {
+        inflightLoad = null;
+      });
   }
-  return mergeSettings(DEFAULT_SETTINGS, stored);
+  return inflightLoad;
 }
 
 export async function saveSettings(
@@ -183,6 +214,7 @@ export async function saveSettings(
 ): Promise<WebReaderSettings> {
   const current = await loadSettings();
   const next = mergeSettings(current, patch);
+  cachedSettings = next;
   if (typeof chrome !== 'undefined' && chrome.storage?.local) {
     await chrome.storage.local.set({ [STORAGE_KEY]: next });
   }

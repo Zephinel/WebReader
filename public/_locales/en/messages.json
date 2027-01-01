@@ -1,0 +1,11 @@
+{
+  "extName": {
+    "message": "WebReader"
+  },
+  "extDescription": {
+    "message": "Extract and read web articles aloud with offline voices, local acceleration, and optional Cloud TTS."
+  },
+  "actionTitle": {
+    "message": "Open WebReader side panel"
+  }
+}

@@ -1,3 +1,4 @@
+import { pickLocaleText } from '../shared/i18n';
 import type { ChunkLang, SpeechChunk } from '../shared/types';
 import type { DirectSpeechResult, SynthesizeOptions, TtsProvider } from './provider';
 
@@ -32,6 +33,7 @@ export class WebSpeechProvider implements TtsProvider {
   }
 
   speakDirect(chunk: SpeechChunk, opts: SynthesizeOptions): Promise<DirectSpeechResult> {
+    const locale = opts.locale ?? 'zh';
     return new Promise((resolve, reject) => {
       if (opts.signal.aborted) {
         reject(new DOMException('Aborted', 'AbortError'));
@@ -40,7 +42,15 @@ export class WebSpeechProvider implements TtsProvider {
 
       const synth = globalThis.speechSynthesis;
       if (!synth) {
-        reject(new Error('当前浏览器不支持系统语音朗读'));
+        reject(
+          new Error(
+            pickLocaleText(
+              locale,
+              '当前浏览器不支持系统语音朗读',
+              'This browser does not support System Voice playback',
+            ),
+          ),
+        );
         return;
       }
 
@@ -67,7 +77,7 @@ export class WebSpeechProvider implements TtsProvider {
           reject(new DOMException('Aborted', 'AbortError'));
           return;
         }
-        const errorMap: Record<string, string> = {
+        const errorMapZh: Record<string, string> = {
           'not-allowed': '浏览器阻止了语音播放',
           'audio-busy': '音频设备正忙',
           'audio-hardware': '音频设备不可用',
@@ -79,8 +89,31 @@ export class WebSpeechProvider implements TtsProvider {
           'text-too-long': '当前段落过长',
           'invalid-argument': '朗读参数无效',
         };
-        const reason = errorMap[event.error] ?? '播放失败';
-        reject(new Error(`系统语音朗读出错（${reason}）`));
+        const errorMapEn: Record<string, string> = {
+          'not-allowed': 'browser blocked audio playback',
+          'audio-busy': 'audio device is busy',
+          'audio-hardware': 'audio hardware unavailable',
+          network: 'network error',
+          'synthesis-unavailable': 'speech service unavailable',
+          'synthesis-failed': 'speech synthesis failed',
+          'language-unavailable': 'no system voice installed for this language',
+          'voice-unavailable': 'selected voice is unavailable',
+          'text-too-long': 'paragraph is too long',
+          'invalid-argument': 'invalid playback parameters',
+        };
+        const reason =
+          locale === 'en'
+            ? (errorMapEn[event.error] ?? 'playback failed')
+            : (errorMapZh[event.error] ?? '播放失败');
+        reject(
+          new Error(
+            pickLocaleText(
+              locale,
+              `系统语音朗读出错（${reason}）`,
+              `System Voice playback error (${reason})`,
+            ),
+          ),
+        );
       };
 
       synth.speak(utterance);

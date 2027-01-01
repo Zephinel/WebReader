@@ -1,9 +1,11 @@
+import { pickLocaleText } from '../shared/i18n';
 import { formatErrorReason } from '../shared/state-transitions';
 import type {
   BlockRefinement,
   LlmConfig,
   ReadableBlock,
   ReadableDocument,
+  UiLocale,
 } from '../shared/types';
 
 export interface LlmHealthResult {
@@ -179,7 +181,7 @@ function buildUserPrompt(
     .join('\n');
 }
 
-function extractJsonPayload(raw: string): unknown {
+function extractJsonPayload(raw: string, locale: UiLocale = 'zh'): unknown {
   const trimmed = raw.trim();
   const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
   const candidate = (fenced?.[1] ?? trimmed).trim();
@@ -197,7 +199,13 @@ function extractJsonPayload(raw: string): unknown {
     if (arrStart >= 0 && arrEnd > arrStart) {
       return JSON.parse(candidate.slice(arrStart, arrEnd + 1));
     }
-    throw new Error('AI 精筛返回的内容格式无效，请重试');
+    throw new Error(
+      pickLocaleText(
+        locale,
+        'AI 精筛返回的内容格式无效，请重试',
+        'AI Filter returned an invalid response format. Please try again',
+      ),
+    );
   }
 }
 
@@ -211,8 +219,9 @@ export function parseRefinementResponse(
   rawText: string,
   batch: ReadableBlock[],
   rewriteComplexBlocks: boolean,
+  locale: UiLocale = 'zh',
 ): BlockRefinement[] {
-  const parsed = extractJsonPayload(rawText) as
+  const parsed = extractJsonPayload(rawText, locale) as
     | {
         verdicts?: Record<string, unknown>;
         rewrites?: unknown;
@@ -220,6 +229,10 @@ export function parseRefinementResponse(
         items?: unknown;
       }
     | unknown[];
+
+  const defaultSkipReason = pickLocaleText(locale, '非正文噪音', 'Noise');
+  const defaultTableReason = pickLocaleText(locale, '表格摘要', 'Table summary');
+  const defaultCodeReason = pickLocaleText(locale, '代码摘要', 'Code summary');
 
   const blockMap = new Map(batch.map((b) => [b.id, b]));
   const acceptedMap = new Map<string, BlockRefinement>();
@@ -232,7 +245,7 @@ export function parseRefinementResponse(
       const val = rawVal.trim();
       if (/^skip(?:\s*[:：\-]\s*(.*))?$/i.test(val)) {
         const match = val.match(/^skip(?:\s*[:：\-]\s*(.*))?$/i);
-        const reason = match?.[1]?.trim().slice(0, 16) || '非正文噪音';
+        const reason = match?.[1]?.trim().slice(0, 16) || defaultSkipReason;
         acceptedMap.set(blockId, { blockId, action: 'skip', reason });
       }
     }
@@ -255,8 +268,8 @@ export function parseRefinementResponse(
         typeof obj.reason === 'string' && obj.reason.trim()
           ? obj.reason.trim().slice(0, 16)
           : block.isTable
-            ? '表格摘要'
-            : '代码摘要';
+            ? defaultTableReason
+            : defaultCodeReason;
       acceptedMap.set(blockId, {
         blockId,
         action: 'rewrite',
@@ -292,7 +305,7 @@ export function parseRefinementResponse(
       acceptedMap.set(blockId, {
         blockId,
         action: 'skip',
-        reason: reason ?? '非正文噪音',
+        reason: reason ?? defaultSkipReason,
       });
     } else if (
       action === 'rewrite' &&
@@ -304,7 +317,7 @@ export function parseRefinementResponse(
       acceptedMap.set(blockId, {
         blockId,
         action: 'rewrite',
-        reason: reason ?? (block.isTable ? '表格摘要' : '代码摘要'),
+        reason: reason ?? (block.isTable ? defaultTableReason : defaultCodeReason),
         spokenText: obj.spokenText.trim(),
       });
     }
@@ -319,13 +332,18 @@ export function parseRefinementResponse(
  */
 export async function downloadChromeAiModel(
   onProgress?: (fraction: number) => void,
+  locale: UiLocale = 'zh',
 ): Promise<LlmHealthResult> {
   const startedAt = Date.now();
   const handle = getChromeAiApi();
   if (!handle) {
     return {
       ok: false,
-      message: '当前 Chrome 未启用内置 AI (Prompt API)',
+      message: pickLocaleText(
+        locale,
+        '当前 Chrome 未启用内置 AI (Prompt API)',
+        'Chrome Built-in AI (Prompt API) is not enabled in this browser',
+      ),
       latencyMs: 0,
       chromeAiAvailability: 'unavailable',
     };
@@ -362,14 +380,19 @@ export async function downloadChromeAiModel(
     onProgress?.(1);
     return {
       ok: true,
-      message: 'Chrome 内置 AI (Gemini Nano) 已下载就绪',
+      message: pickLocaleText(
+        locale,
+        'Chrome 内置 AI (Gemini Nano) 已下载就绪',
+        'Chrome Built-in AI (Gemini Nano) is downloaded and ready',
+      ),
       latencyMs: Date.now() - startedAt,
       chromeAiAvailability: 'available',
     };
   } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
     return {
       ok: false,
-      message: `下载失败：${err instanceof Error ? err.message : String(err)}`,
+      message: pickLocaleText(locale, `下载失败：${msg}`, `Download failed: ${msg}`),
       latencyMs: Date.now() - startedAt,
       chromeAiAvailability: 'downloadable',
     };
@@ -380,20 +403,37 @@ async function createChromeAiSession(
   systemPrompt: string,
   onDownloadProgress?: (fraction: number) => void,
   signal?: AbortSignal,
+  locale: UiLocale = 'zh',
 ): Promise<ChromeLanguageModelSession> {
   const handle = getChromeAiApi();
   if (!handle) {
-    throw new Error('当前 Chrome 未启用内置 AI (Prompt API)，请改用本机 Ollama 或云端 API');
+    throw new Error(
+      pickLocaleText(
+        locale,
+        '当前 Chrome 未启用内置 AI (Prompt API)，请改用本机 Ollama 或云端 API',
+        'Chrome Built-in AI (Prompt API) is not enabled. Use local Ollama or a Cloud API instead',
+      ),
+    );
   }
 
   const avail = await queryChromeAiAvailability(handle.api, handle.isModern);
   if (avail === 'no' || avail === 'unavailable') {
-    throw new Error('Chrome 内置 AI (Gemini Nano) 在当前设备不可用，请切换本机 Ollama 或云端 API');
+    throw new Error(
+      pickLocaleText(
+        locale,
+        'Chrome 内置 AI (Gemini Nano) 在当前设备不可用，请切换本机 Ollama 或云端 API',
+        'Chrome Built-in AI (Gemini Nano) is unavailable on this device. Switch to local Ollama or a Cloud API',
+      ),
+    );
   }
 
   if ((avail === 'downloadable' || avail === 'after-download') && !hasUserActivation()) {
     throw new Error(
-      'Chrome 内置 AI 尚未下载。请打开「设置」→「AI 正文精筛（可选）」，先点击「测试可用性」再点击「下载 Gemini Nano」，或在「正文」页手动点击「AI 精筛」',
+      pickLocaleText(
+        locale,
+        'Chrome 内置 AI 尚未下载。请打开「设置」→「AI 正文精筛（可选）」，先点击「测试可用性」再点击「下载 Gemini Nano」，或在「正文」页手动点击「AI 精筛」',
+        'Chrome Built-in AI is not downloaded yet. Open Settings → AI Content Filter (Optional), click Test Availability then Download Gemini Nano, or click AI Filter on the Article tab',
+      ),
     );
   }
 
@@ -428,13 +468,30 @@ async function createChromeAiSession(
   });
 }
 
-async function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+async function withTimeout<T>(
+  promise: Promise<T>,
+  ms: number,
+  label: string,
+  locale: UiLocale = 'zh',
+): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
       promise,
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error(`${label}超时（>${Math.round(ms / 1000)}s）`)), ms);
+        timer = setTimeout(
+          () =>
+            reject(
+              new Error(
+                pickLocaleText(
+                  locale,
+                  `${label}超时（>${Math.round(ms / 1000)}s）`,
+                  `${label} timed out (>${Math.round(ms / 1000)}s)`,
+                ),
+              ),
+            ),
+          ms,
+        );
       }),
     ]);
   } finally {
@@ -476,17 +533,23 @@ async function promptOpenAiCompatible(
   userPrompt: string,
   fetchImpl: typeof fetch,
   signal?: AbortSignal,
+  locale: UiLocale = 'zh',
 ): Promise<string> {
   const baseUrl = normalizeBaseUrl(config.baseUrl);
   if (!baseUrl) {
-    throw new Error('请先填写 AI 精筛接口地址');
+    throw new Error(
+      pickLocaleText(locale, '请先填写 AI 精筛接口地址', 'Enter the AI Filter Endpoint URL first'),
+    );
   }
   const model = config.model.trim();
   if (!model) {
-    throw new Error('请先选择或填写模型名称');
+    throw new Error(
+      pickLocaleText(locale, '请先选择或填写模型名称', 'Select or enter a model name first'),
+    );
   }
 
   const headers = buildProviderHeaders(config, true);
+  const timeoutLabel = pickLocaleText(locale, 'AI 精筛', 'AI Filter');
 
   const buildBody = (withResponseFormat: boolean) =>
     JSON.stringify({
@@ -507,7 +570,8 @@ async function promptOpenAiCompatible(
       body: buildBody(true),
     }),
     45_000,
-    'AI 精筛',
+    timeoutLabel,
+    locale,
   );
 
   if (res.status === 400) {
@@ -519,14 +583,19 @@ async function promptOpenAiCompatible(
         body: buildBody(false),
       }),
       45_000,
-      'AI 精筛',
+      timeoutLabel,
+      locale,
     );
   }
 
   if (!res.ok) {
     const errText = await res.text().catch(() => '');
     throw new Error(
-      `AI 精筛请求失败，HTTP ${res.status}${errText ? `：${errText.slice(0, 120)}` : ''}`,
+      pickLocaleText(
+        locale,
+        `AI 精筛请求失败，HTTP ${res.status}${errText ? `：${errText.slice(0, 120)}` : ''}`,
+        `AI Filter request failed (HTTP ${res.status})${errText ? `: ${errText.slice(0, 120)}` : ''}`,
+      ),
     );
   }
 
@@ -535,7 +604,9 @@ async function promptOpenAiCompatible(
   };
   const content = data.choices?.[0]?.message?.content;
   if (!content) {
-    throw new Error('AI 精筛未返回有效内容');
+    throw new Error(
+      pickLocaleText(locale, 'AI 精筛未返回有效内容', 'AI Filter returned empty content'),
+    );
   }
   return content;
 }
@@ -547,6 +618,7 @@ async function promptOpenAiCompatible(
 export async function testLlmConnection(
   config: LlmConfig,
   fetchImpl: typeof fetch = (...args) => globalThis.fetch(...args),
+  locale: UiLocale = 'zh',
 ): Promise<LlmHealthResult> {
   const startedAt = Date.now();
 
@@ -556,7 +628,11 @@ export async function testLlmConnection(
     if (!handle) {
       return {
         ok: false,
-        message: '未检测到 Chrome 内置 AI（可在 chrome://flags 开启 Prompt API，或改用本机 Ollama / 云端 API）',
+        message: pickLocaleText(
+          locale,
+          '未检测到 Chrome 内置 AI（可在 chrome://flags 开启 Prompt API，或改用本机 Ollama / 云端 API）',
+          'Chrome Built-in AI not detected (enable Prompt API in chrome://flags, or use local Ollama / Cloud API)',
+        ),
         latencyMs,
         chromeAiAvailability: 'unavailable',
       };
@@ -566,7 +642,11 @@ export async function testLlmConnection(
       if (avail === 'available' || avail === 'readily') {
         return {
           ok: true,
-          message: 'Chrome 内置 AI (Gemini Nano) 已就绪',
+          message: pickLocaleText(
+            locale,
+            'Chrome 内置 AI (Gemini Nano) 已就绪',
+            'Chrome Built-in AI (Gemini Nano) is ready',
+          ),
           latencyMs,
           chromeAiAvailability: 'available',
         };
@@ -574,21 +654,34 @@ export async function testLlmConnection(
       if (avail === 'downloadable' || avail === 'downloading' || avail === 'after-download') {
         return {
           ok: true,
-          message: 'Chrome 内置 AI 尚未下载，请点击「下载 Gemini Nano」后再启用精筛',
+          message: pickLocaleText(
+            locale,
+            'Chrome 内置 AI 尚未下载，请点击「下载 Gemini Nano」后再启用精筛',
+            'Chrome Built-in AI is not downloaded yet. Click Download Gemini Nano to enable it',
+          ),
           latencyMs,
           chromeAiAvailability: avail === 'downloading' ? 'downloading' : 'downloadable',
         };
       }
       return {
         ok: false,
-        message: 'Chrome 内置 AI 当前在此设备不可用',
+        message: pickLocaleText(
+          locale,
+          'Chrome 内置 AI 当前在此设备不可用',
+          'Chrome Built-in AI is unavailable on this device',
+        ),
         latencyMs,
         chromeAiAvailability: 'unavailable',
       };
     } catch (err) {
+      const reason = formatErrorReason(err, undefined, locale);
       return {
         ok: false,
-        message: `检测 Chrome 内置 AI 失败（${formatErrorReason(err)}）`,
+        message: pickLocaleText(
+          locale,
+          `检测 Chrome 内置 AI 失败（${reason}）`,
+          `Failed to check Chrome Built-in AI (${reason})`,
+        ),
         latencyMs,
         chromeAiAvailability: 'unavailable',
       };
@@ -597,7 +690,15 @@ export async function testLlmConnection(
 
   const baseUrl = normalizeBaseUrl(config.baseUrl);
   if (!baseUrl) {
-    return { ok: false, message: '请填写接口地址（例如 http://127.0.0.1:11434/v1）', latencyMs: 0 };
+    return {
+      ok: false,
+      message: pickLocaleText(
+        locale,
+        '请填写接口地址（例如 http://127.0.0.1:11434/v1）',
+        'Enter Endpoint URL (e.g. http://127.0.0.1:11434/v1)',
+      ),
+      latencyMs: 0,
+    };
   }
 
   const controller = new AbortController();
@@ -642,8 +743,16 @@ export async function testLlmConnection(
         ok: true,
         message:
           count !== null
-            ? `连接成功（发现 ${count} 个模型，${latencyMs} ms）`
-            : `连接成功（HTTP ${res.status}，${latencyMs} ms）`,
+            ? pickLocaleText(
+                locale,
+                `连接成功（发现 ${count} 个模型，${latencyMs} ms）`,
+                `Connected (${count} models found, ${latencyMs} ms)`,
+              )
+            : pickLocaleText(
+                locale,
+                `连接成功（HTTP ${res.status}，${latencyMs} ms）`,
+                `Connected (HTTP ${res.status}, ${latencyMs} ms)`,
+              ),
         latencyMs,
         models,
       };
@@ -651,21 +760,33 @@ export async function testLlmConnection(
     if (res.status === 404) {
       return {
         ok: true,
-        message: `服务端口可达（HTTP 404，${latencyMs} ms）`,
+        message: pickLocaleText(
+          locale,
+          `服务端口可达（HTTP 404，${latencyMs} ms）`,
+          `Endpoint reachable (HTTP 404, ${latencyMs} ms)`,
+        ),
         latencyMs,
       };
     }
     return {
       ok: false,
-      message: `服务返回 HTTP ${res.status}，请检查接口地址或 API Key`,
+      message: pickLocaleText(
+        locale,
+        `服务返回 HTTP ${res.status}，请检查接口地址或 API Key`,
+        `Server returned HTTP ${res.status}. Check Endpoint URL or API Key`,
+      ),
       latencyMs,
     };
   } catch (err) {
     const latencyMs = Date.now() - startedAt;
-    const reason = formatErrorReason(err, '连接超时');
+    const reason = formatErrorReason(err, undefined, locale);
     return {
       ok: false,
-      message: `无法连接 ${baseUrl}（${reason}）`,
+      message: pickLocaleText(
+        locale,
+        `无法连接 ${baseUrl}（${reason}）`,
+        `Cannot reach ${baseUrl} (${reason})`,
+      ),
       latencyMs,
     };
   } finally {
@@ -684,8 +805,10 @@ export async function refineDocumentBlocks(
     signal?: AbortSignal;
     onProgress?: (progress: RefinementProgress) => void;
     fetchImpl?: typeof fetch;
+    locale?: UiLocale;
   } = {},
 ): Promise<RefinementResult> {
+  const locale = options.locale ?? 'zh';
   const isSmallLocal = config.provider === 'chrome-ai';
   // Give cloud & local Ollama models holistic whole-page visibility (up to 100 blocks / 16K chars)
   // so they can see the real article alongside surrounding video strips and recommendation feeds.
@@ -712,10 +835,15 @@ export async function refineDocumentBlocks(
           completedBatches: 0,
           totalBatches: batches.length,
           fraction: fraction * 0.5,
-          stageLabel: `正在下载 Chrome 内置 AI (${Math.round(fraction * 100)}%)…`,
+          stageLabel: pickLocaleText(
+            locale,
+            `正在下载 Chrome 内置 AI (${Math.round(fraction * 100)}%)…`,
+            `Downloading Chrome Built-in AI (${Math.round(fraction * 100)}%)…`,
+          ),
         });
       },
       options.signal,
+      locale,
     );
 
     try {
@@ -730,18 +858,25 @@ export async function refineDocumentBlocks(
           completedBatches: i,
           totalBatches: batches.length,
           fraction: Math.max(0.05, i / batches.length),
-          stageLabel: `正在用 Chrome 内置 AI 精筛 (${i + 1}/${batches.length})…`,
+          stageLabel: pickLocaleText(
+            locale,
+            `正在用 Chrome 内置 AI 精筛 (${i + 1}/${batches.length})…`,
+            `Filtering with Chrome Built-in AI (${i + 1}/${batches.length})…`,
+          ),
         });
 
         const session =
-          i === 0 ? warmup : await createChromeAiSession(systemPrompt, undefined, options.signal);
+          i === 0
+            ? warmup
+            : await createChromeAiSession(systemPrompt, undefined, options.signal, locale);
         try {
           const raw = await withTimeout(
             session.prompt(buildUserPrompt(doc, batch, offset), { signal: options.signal }),
             35_000,
-            'Chrome 内置 AI 精筛',
+            pickLocaleText(locale, 'Chrome 内置 AI 精筛', 'Chrome Built-in AI Filter'),
+            locale,
           );
-          const decisions = parseRefinementResponse(raw, batch, config.rewriteComplexBlocks);
+          const decisions = parseRefinementResponse(raw, batch, config.rewriteComplexBlocks, locale);
           for (const item of decisions) {
             refinements[item.blockId] = item;
           }
@@ -754,7 +889,11 @@ export async function refineDocumentBlocks(
       }
       if (parseFailures === batches.length) {
         throw new Error(
-          'Chrome 内置 Gemini Nano 未能输出有效过滤结果（其对中文复杂页面支持有限，建议在设置中改用 OpenCode Go / DeepSeek / 本机 Ollama）',
+          pickLocaleText(
+            locale,
+            'Chrome 内置 Gemini Nano 未能输出有效过滤结果（其对中文复杂页面支持有限，建议在设置中改用 OpenCode Go / DeepSeek / 本机 Ollama）',
+            'Chrome Built-in Gemini Nano could not produce a valid filter result. Try OpenCode Go, DeepSeek, or local Ollama in Settings',
+          ),
         );
       }
     } finally {
@@ -778,7 +917,11 @@ export async function refineDocumentBlocks(
       completedBatches: 0,
       totalBatches: batches.length,
       fraction: 0.05,
-      stageLabel: `正在用 AI 精筛正文 (1/${batches.length})…`,
+      stageLabel: pickLocaleText(
+        locale,
+        `正在用 AI 精筛正文 (1/${batches.length})…`,
+        `Running AI Filter (1/${batches.length})…`,
+      ),
     });
 
     const worker = async () => {
@@ -798,8 +941,9 @@ export async function refineDocumentBlocks(
           userPrompt,
           doFetch,
           options.signal,
+          locale,
         );
-        const decisions = parseRefinementResponse(raw, batch, config.rewriteComplexBlocks);
+        const decisions = parseRefinementResponse(raw, batch, config.rewriteComplexBlocks, locale);
         for (const item of decisions) {
           refinements[item.blockId] = item;
         }
@@ -810,8 +954,16 @@ export async function refineDocumentBlocks(
           fraction: Math.max(0.08, completed / batches.length),
           stageLabel:
             completed < batches.length
-              ? `正在用 AI 精筛正文 (${completed}/${batches.length})…`
-              : `AI 精筛完成 (${batches.length}/${batches.length})`,
+              ? pickLocaleText(
+                  locale,
+                  `正在用 AI 精筛正文 (${completed}/${batches.length})…`,
+                  `Running AI Filter (${completed}/${batches.length})…`,
+                )
+              : pickLocaleText(
+                  locale,
+                  `AI 精筛完成 (${batches.length}/${batches.length})`,
+                  `AI Filter complete (${batches.length}/${batches.length})`,
+                ),
         });
       }
     };
@@ -834,7 +986,13 @@ export async function refineDocumentBlocks(
 
   // Document-level sanity guard: never let an aberrant response wipe out 100% of a multi-block page.
   if (doc.blocks.length >= 2 && skippedCount >= doc.blocks.length) {
-    throw new Error('AI 误将全部段落标记为跳过，已自动保留原文');
+    throw new Error(
+      pickLocaleText(
+        locale,
+        'AI 误将全部段落标记为跳过，已自动保留原文',
+        'AI Filter mistakenly marked all paragraphs to skip; original article preserved',
+      ),
+    );
   }
 
   return { refinements, skippedCount, rewrittenCount };

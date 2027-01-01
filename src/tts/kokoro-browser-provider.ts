@@ -1,3 +1,4 @@
+import { pickLocaleText } from '../shared/i18n';
 import type {
   KokoroDevicePreference,
   LocalModelStatus,
@@ -426,7 +427,9 @@ export class KokoroBrowserProvider implements TtsProvider {
 
     const channel = Array.isArray(raw.audio) ? raw.audio[0] : raw.audio;
     if (!channel) {
-      throw new Error('Kokoro 返回了空音频数据');
+      throw new Error(
+        pickLocaleText(opts.locale ?? 'zh', 'Kokoro 返回了空音频数据', 'Kokoro returned empty audio'),
+      );
     }
     return { samples: channel, sampleRate: raw.sampling_rate };
   }
@@ -464,14 +467,29 @@ export class KokoroBrowserProvider implements TtsProvider {
       checked = validateAndSanitizePcm(generated.samples);
     }
 
+    const locale = opts.locale ?? 'zh';
     if (!checked.valid) {
-      const reasonMap: Record<string, string> = {
+      const reasonMapZh: Record<string, string> = {
         empty: '音频为空',
         silent: '输出无声',
         'nan-corrupted': '数据异常',
       };
-      const reasonLabel = (checked.reason && reasonMap[checked.reason]) || '输出异常';
-      throw new Error(`Kokoro 音频合成异常（${reasonLabel}）`);
+      const reasonMapEn: Record<string, string> = {
+        empty: 'empty audio',
+        silent: 'silent output',
+        'nan-corrupted': 'corrupted waveform',
+      };
+      const reasonLabel =
+        locale === 'en'
+          ? ((checked.reason && reasonMapEn[checked.reason]) || 'invalid output')
+          : ((checked.reason && reasonMapZh[checked.reason]) || '输出异常');
+      throw new Error(
+        pickLocaleText(
+          locale,
+          `Kokoro 音频合成异常（${reasonLabel}）`,
+          `Kokoro audio synthesis error (${reasonLabel})`,
+        ),
+      );
     }
 
     return {

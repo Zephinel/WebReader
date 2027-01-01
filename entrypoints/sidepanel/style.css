@@ -1,14 +1,49 @@
+:root {
+  color-scheme: light dark;
+  background-color: #fafaf9;
+  color: #1c1917;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    background-color: #09090b;
+    color: #f4f4f5;
+  }
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  background-color: #fafaf9;
+  color: #1c1917;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  background-color: #09090b;
+  color: #f4f4f5;
+}
+
 select {
   appearance: none;
   -webkit-appearance: none;
   padding-right: 2.25rem;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23a1a1aa' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2357534e' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 0.75rem center;
   background-size: 14px 14px;
 }
 
+:root[data-theme="dark"] select,
+.dark select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23a1a1aa' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+}
+
 select:focus-visible {
   outline: none;
+  border-color: rgba(217, 119, 6, 0.75);
+}
+
+:root[data-theme="dark"] select:focus-visible,
+.dark select:focus-visible {
   border-color: rgba(245, 158, 11, 0.7);
 }
