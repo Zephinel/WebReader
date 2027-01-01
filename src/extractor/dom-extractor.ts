@@ -72,6 +72,20 @@ function isInRightSidebarRail(el: Element, viewportWidth: number): boolean {
   return rect.left > viewportWidth * 0.58 && rect.width < viewportWidth * 0.36;
 }
 
+/**
+ * True for a page wrapper, which is never a widget even if its class names one, such as
+ * `layout__2-sidebars`. An `<article>` can be a card, so it counts only when it is the only one on a
+ * page without `<main>`.
+ */
+function holdsMainContent(el: Element): boolean {
+  if (el.tagName === 'BODY' || el.tagName === 'HTML') return true;
+  const main = 'main, [role="main"]';
+  if (el.matches(main) || el.querySelector(main)) return true;
+  if (el.ownerDocument.querySelector(main)) return false;
+  const articles = el.ownerDocument.querySelectorAll('article');
+  return articles.length === 1 && el.contains(articles[0]!);
+}
+
 function isInsideNoise(
   el: Element,
   checkGeometry = false,
@@ -105,7 +119,7 @@ function isInsideNoise(
       break;
     }
     const cls = typeof curr.className === 'string' ? curr.className : '';
-    if (cls && WIDGET_CLASS_RE.test(cls)) {
+    if (cls && WIDGET_CLASS_RE.test(cls) && !holdsMainContent(curr)) {
       structuralNoise = true;
       break;
     }
@@ -274,23 +288,32 @@ export function tagLiveBlocks(doc: Document): LiveBlockIndex {
   return { byId, byExactKey, byPrefixKey, totalTextLen };
 }
 
+/** Groups tags that Defuddle can turn into each other, such as `h1` into `h2`. */
+function blockKind(el: Element): string {
+  if (/^H[1-6]$/.test(el.tagName)) return 'heading';
+  return el.tagName === 'DIV' ? 'P' : el.tagName;
+}
+
 function matchBlockIdByText(
   text: string,
   liveIndex: LiveBlockIndex,
   usedIds: Set<string>,
+  kind?: string,
 ): string | null {
+  const isFree = (id: string) =>
+    !usedIds.has(id) && (!kind || blockKind(liveIndex.byId.get(id)!.el) === kind);
   const key = compactMatchKey(text);
   const exactHits = liveIndex.byExactKey.get(key);
   if (exactHits) {
     for (const id of exactHits) {
-      if (!usedIds.has(id)) return id;
+      if (isFree(id)) return id;
     }
   }
   if (key.length >= 10) {
     const prefixHits = liveIndex.byPrefixKey.get(key.slice(0, MATCH_PREFIX_LEN));
     if (prefixHits) {
       for (const id of prefixHits) {
-        if (!usedIds.has(id)) return id;
+        if (isFree(id)) return id;
       }
     }
   }
@@ -527,12 +550,18 @@ function parseCleanedHtml(
     }
 
     // If matched to a live DOM element that sits inside a noise/widget container or narrow right rail, drop it.
-    const liveEntry = id ? liveIndex.byId.get(id) : undefined;
-    if (id && liveEntry && isInsideNoise(liveEntry.el, true, viewportWidth, liveNoiseCache)) {
-      // Later text that is the same must match its own element, not this one.
+    // The same text can also be in the article, as a heading is when a sidebar lists the contents.
+    let isNoise = false;
+    while (id) {
+      const liveEntry = liveIndex.byId.get(id);
+      isNoise = Boolean(
+        liveEntry && isInsideNoise(liveEntry.el, true, viewportWidth, liveNoiseCache),
+      );
+      if (!isNoise) break;
       usedIds.add(id);
-      continue;
+      id = matchBlockIdByText(text, liveIndex, usedIds, blockKind(node));
     }
+    if (isNoise) continue;
 
     if (!id) {
       looseIndex ??= indexLooseText(doc, liveIndex);

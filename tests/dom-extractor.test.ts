@@ -275,6 +275,26 @@ describe('dom-extractor', () => {
     expect(new Set(anchored).size).toBe(anchored.length);
     expect(elements.get(read.find((b) => b.text === '山路上的休息点。')!.id)?.tagName).toBe('FIGCAPTION');
   });
+
+  it('reads an article whose page wrapper has a sidebar class, but not the sidebars in it', () => {
+    const text = '网页很少只有正文。菜单、侧边栏、相关链接和评论围在文章四周，如果全部念出来，听的人很快就会累。';
+    const card = '这是侧边栏里的推荐内容，它也是完整的一句话，但是不应该被朗读出来。';
+    document.title = 'Wrapper';
+    const pages = [
+      `<div class="layout__2-sidebars-inline"><aside><ul><li>第一节标题</li></ul></aside><div class="left-sidebar"><p>${card}</p></div><main><h1>页面标题文字</h1><h2>第一节标题</h2><p>${text}</p><div class="related"><article><p>${card}</p></article></div></main></div>`,
+      `<div class="page has-sidebar"><article><h1>页面标题文字</h1><p>${text}</p></article><div class="sidebar"><p>${card}</p></div></div>`,
+    ];
+    for (const page of pages) {
+      document.body.className = 'right-sidebar';
+      document.body.innerHTML = page;
+      const texts = extractReadableDocument(document).blocks.map((b) => b.text);
+      document.body.className = '';
+      expect(texts).toContain(text);
+      expect(texts).not.toContain(card);
+      // The contents list in the sidebar has the same text as the heading.
+      expect(texts.includes('第一节标题')).toBe(page.includes('第一节标题'));
+    }
+  });
 });
 
 function tIncludes(haystack: string, needle: string): boolean {
