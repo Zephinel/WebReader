@@ -210,3 +210,15 @@ Updated docaxioms from `0.1.0-alpha.7` to `0.1.0-alpha.8` with `npx --no-install
 ## 2027-01-01 — CI checkout for the SHA-256 repository
 
 Changed `actions/checkout` from `v4` to `v7` in `.github/workflows/docaxioms.yml`. The repository uses SHA-256 object IDs, and the first CI run failed at checkout because `v4` always initializes a SHA-1 repository. The result of the workflow with `v7` was not known when this entry was committed.
+
+## 2027-01-01 — Docaxioms gardening audit #4
+
+Ran a read-only gardening audit (`docaxioms/GARDEN.md` Steps 1–5) of `AGENTS.md`, `CURRENT.md` and `docs/README.md`. All 5 findings were in `CURRENT.md` and are fixed: a wrong decision range for Windows/Linux Sidecar support (it is D-11), remote and CI setup still listed as next, the workflow and `origin/main` comparisons still listed as not run, and finished work and test results that this log already owns. The workflow passed on `main` with `actions/checkout@v7`. Ran `npm run test`, `npm run typecheck` and `npx --no-install docaxioms check --require-base` (all exited 0); `npm run build` was not run. `docs/architecture.md`, `docs/governance.md` and `docs/product.md` were not audited. The owner confirmed that `AI 精筛` was never tried in Chrome with local Ollama or LM Studio, so the stage card lists it as not run again.
+
+Garden: ["AGENTS.md","CURRENT.md","docs/README.md"]; 5 findings; by the agent, in a read-only session
+
+## 2027-01-01 — Docaxioms gardening audit #5
+
+Ran a read-only gardening audit (`docaxioms/GARDEN.md` Steps 1–5) of `docs/architecture.md`, `docs/governance.md` and `docs/product.md`, and fixed all 11 findings: 6 in `docs/architecture.md`, 5 in `docs/product.md`, none in `docs/governance.md`. No code changed. Reported to the owner and not settled: `WebSpeechProvider` does not check `localService`, so the on-device promise for the Web Speech API is not enforced (D-10); some runtime errors exist only in Chinese (D-14); and switching the Cloud TTS or LLM preset can keep the previous provider's API key. Ran `npm run test`, `npm run typecheck`, `npx --no-install docaxioms impact` and `npx --no-install docaxioms check --require-base` (all exited 0). `npm run build`, a live browser and live TTS or LLM APIs were not run.
+
+Garden: ["docs/architecture.md","docs/governance.md","docs/product.md"]; 11 findings; by the agent, in a read-only session
