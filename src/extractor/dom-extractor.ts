@@ -287,6 +287,70 @@ function matchBlockIdByText(
   return null;
 }
 
+const LOOSE_TEXT_SELECTOR = 'div, section, address, dd, dt, span';
+
+interface LooseTextIndex {
+  byKey: Map<string, Element[]>;
+  usedIds: Set<string | null>;
+  nextId: number;
+}
+
+/**
+ * Indexes live containers that hold text without any tagged block (for example a bare byline
+ * `<div>`), which Defuddle rewrites to `<p>`. Prefers the innermost container, and a `<span>`
+ * only when no container holds the same text.
+ */
+function indexLooseText(doc: Document, liveIndex: LiveBlockIndex): LooseTextIndex {
+  const aroundTagged = new Set<Element>();
+  for (const { el } of liveIndex.byId.values()) {
+    // Loose containers from an earlier pass stay available to the retry pass.
+    if (!el.matches(LIVE_BLOCK_SELECTOR)) continue;
+    let curr = el.parentElement;
+    while (curr && !aroundTagged.has(curr)) {
+      aroundTagged.add(curr);
+      curr = curr.parentElement;
+    }
+  }
+
+  const byKey = new Map<string, Element[]>();
+  for (const el of doc.querySelectorAll(LOOSE_TEXT_SELECTOR)) {
+    if (aroundTagged.has(el) || el.closest(LIVE_BLOCK_SELECTOR)) continue;
+    const key = compactMatchKey(extractBlockText(el));
+    if (key.length < 2) continue;
+    const hits = byKey.get(key);
+    const last = hits?.[hits.length - 1];
+    if (!hits || !last) byKey.set(key, [el]);
+    else if (!last.contains(el)) hits.push(el);
+    else if (el.tagName !== 'SPAN') hits[hits.length - 1] = el;
+  }
+  const usedIds = new Set(
+    Array.from(doc.querySelectorAll(`[${BLOCK_ATTR}^="loose-"]`), (el) => el.getAttribute(BLOCK_ATTR)),
+  );
+  return { byKey, usedIds, nextId: 1 };
+}
+
+/** Tags the live container that holds exactly `text`, and returns its block ID. */
+function tagLooseTextBlock(
+  text: string,
+  liveIndex: LiveBlockIndex,
+  looseIndex: LooseTextIndex,
+): string | null {
+  const key = compactMatchKey(text);
+  const el = looseIndex.byKey.get(key)?.shift();
+  if (!el) return null;
+  let id = el.getAttribute(BLOCK_ATTR);
+  // A page script can clone a tagged element together with its ID.
+  if (id && (liveIndex.byId.get(id)?.el ?? el) !== el) id = null;
+  while (!id) {
+    const candidate = `loose-${looseIndex.nextId}`;
+    looseIndex.nextId += 1;
+    if (!looseIndex.usedIds.has(candidate)) id = candidate;
+  }
+  el.setAttribute(BLOCK_ATTR, id);
+  liveIndex.byId.set(id, { el, text, key });
+  return id;
+}
+
 function parseCleanedHtml(
   html: string,
   doc: Document,
@@ -302,6 +366,7 @@ function parseCleanedHtml(
   const templateNoiseCache = new WeakMap<Element, boolean>();
   const liveNoiseCache = new WeakMap<Element, boolean>();
   let fallbackCounter = 0;
+  let looseIndex: LooseTextIndex | undefined;
 
   const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 0;
   for (const node of nodes) {
@@ -320,6 +385,10 @@ function parseCleanedHtml(
       continue;
     }
 
+    if (!id) {
+      looseIndex ??= indexLooseText(doc, liveIndex);
+      id = tagLooseTextBlock(text, liveIndex, looseIndex);
+    }
     if (!id) {
       fallbackCounter += 1;
       id = `clean-${fallbackCounter}`;

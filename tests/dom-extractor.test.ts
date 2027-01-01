@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { BLOCK_ATTR, extractReadableDocument } from '../src/extractor/dom-extractor';
+import {
+  BLOCK_ATTR,
+  extractReadableDocument,
+  extractReadableDocumentWithElements,
+} from '../src/extractor/dom-extractor';
 
 describe('dom-extractor', () => {
   it('extracts article body while filtering nav/footer clutter and preserving live DOM block anchors', () => {
@@ -118,6 +122,36 @@ describe('dom-extractor', () => {
     expect(tominoBlock).toBeDefined();
     // Matched back to the live DOM element so highlighting & auto-scroll work.
     expect(document.querySelector(`[${BLOCK_ATTR}="${tominoBlock!.id}"]`)).not.toBeNull();
+  });
+
+  it('anchors text in bare containers so that it can be highlighted and clicked', () => {
+    document.title = 'Bare containers';
+    document.body.innerHTML = `
+      <main><article>
+        <h1>浏览器怎样把网页读出来</h1>
+        <div class="outer"><div class="by"><span>作者：示例编辑部</span></div></div>
+        <p>网页很少只有正文。菜单、侧边栏、相关链接和评论围在文章四周，如果全部念出来，听的人很快就会累。</p>
+        <section><span>这一句放在 section 里面的 span 中。</span></section>
+        <p>第一步是找到正文。阅读器保留标题、段落、列表和引用，页面上的其他内容原样不动，不会被改写。</p>
+        <div class="br">换行之前的一句话。<br><br>换行之后的一句话。</div>
+        <p>接着把文字切成句子。第一句单独合成，这样很快就能出声，后面的句子在播放时提前准备好。</p>
+      </article></main>`;
+
+    const first = extractReadableDocumentWithElements(document);
+    const anchorOf = (text: string) =>
+      first.elements.get(first.document.blocks.find((b) => b.text.startsWith(text))?.id ?? '');
+
+    expect(anchorOf('作者')).toBe(document.querySelector('.by'));
+    expect(anchorOf('这一句')).toBe(document.querySelector('section'));
+    expect(anchorOf('换行之前')).toBe(document.querySelector('.br'));
+    for (const block of first.document.blocks) {
+      expect(first.elements.get(block.id)?.getAttribute(BLOCK_ATTR), block.text).toBe(block.id);
+    }
+    expect(new Set(first.elements.values()).size).toBe(first.document.blocks.length);
+
+    // Extracting again keeps the same IDs.
+    const second = extractReadableDocumentWithElements(document);
+    expect(second.document.blocks.map((b) => b.id)).toEqual(first.document.blocks.map((b) => b.id));
   });
 });
 

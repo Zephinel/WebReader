@@ -1393,7 +1393,7 @@ export function SettingsTab(props: SettingsTabProps) {
                           {m().settings.quickStartOther}
                         </p>
                         <code class="block overflow-x-auto rounded bg-white px-2 py-1 font-mono text-[10px] text-amber-800 dark:bg-zinc-900 dark:text-amber-200/90">
-                          docker run --gpus all -p 8880:8880 ghcr.io/remsky/kokoro-fastapi-gpu:latest
+                          docker run --gpus all -p 127.0.0.1:8880:8880 ghcr.io/remsky/kokoro-fastapi-gpu:latest
                         </code>
                         <p class="text-stone-500 dark:text-zinc-500">
                           {m().settings.quickStartOtherCpuPrefix}

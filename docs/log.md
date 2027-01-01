@@ -230,3 +230,7 @@ The owner asked to fix all three problems that the audit reported, as proposed (
 ## 2027-01-01 — README in English and Chinese
 
 Added `README.md` and `README.zh.md` with screenshots in `docs/screenshots/`. The screenshots show the built extension in headless Chrome on macOS with a sample article and a stand-in local server that returned silent audio, so they show the interface and not real synthesis. In a fresh clone, `npm ci` and `npm run build` exited 0. The Local Acceleration commands and `npm run dev` were not run.
+
+## 2027-01-01 — Local-only Docker command and highlight for bare containers
+
+The quick-start command in the Side Panel publishes the `Kokoro-FastAPI` port on `127.0.0.1` only, as `scripts/start-sidecar-windows.ps1` does. Text in a bare `div`, `section` or similar container was read but not highlighted or clickable, because only standard block tags were indexed; `src/extractor/dom-extractor.ts` now matches it back to its container. Added a case in `tests/dom-extractor.test.ts` that fails against the earlier code. Ran `npm run test`, `npm run typecheck`, `npm run build` and `npx --no-install docaxioms check --require-base` (all exited 0), and saw the highlight on a bare byline in headless Chrome. The Docker command was not run.
