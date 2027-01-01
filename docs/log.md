@@ -253,3 +253,14 @@ Encyclopedia fact boxes, and lists after "Share:" or "Tags:", stay skipped. Adde
 ## 2027-01-01 — Articles inside a wrapper with a sidebar class
 
 MDN articles were not read, because the class of the page wrapper contains `sidebars` and matched the widget rule. In `src/extractor/dom-extractor.ts`, an element that holds the page's main content is now never a widget. Headings that a sidebar's contents list repeats were also dropped, because they matched the list first; the search now goes on to an element of the same kind in the article. Added a case in `tests/dom-extractor.test.ts` that fails against the earlier code. In headless Chrome, two MDN pages went from 2 blocks to 34 and 60, a WordPress post regained a heading, and five other live pages did not change. Ran `npm run test`, `npm run typecheck`, `npm run build` and `npx --no-install docaxioms check --require-base` (all exited 0).
+
+## 2027-01-01 — Interface polish: paper and highlighter
+
+The owner asked for an audit of the interface for generic, generated-looking design, kept the player's rainbow effect, and approved the other changes (D-17). The owner also pointed at the paragraph highlight on the page.
+
+- Highlight: the left bar is gone. The page and the Side Panel mark the current paragraph with the same amber fill, and article paragraphs no longer have card borders. Badges and the `AI 精筛` button are neutral.
+- Side Panel toolbar: fits one row at 420 px in both languages, with icon buttons for previous, next, restore and re-extract. It wraps to two rows at 360 px. Without an article it shows only the start button. A paused article shows `继续` / `Resume`.
+- Settings: labels had no gap to their fields, because the spacing class did not apply to inline labels. Fields share one height, and the speed slider has its own track.
+- Text: the smallest size is 12 px, light grey text is darker, and a skipped paragraph's restore button is no longer struck through. Speed is written one way (`1×`). Claims such as "zero-pause" were removed from the voice cards and some info popovers.
+
+Ran `npm run test`, `npm run typecheck`, `npm run build` and `npm run check` (all exited 0). Looked at the built Side Panel, player and page highlight in headless Chrome, light and dark, with a sample article and stand-in extension APIs, and replaced the README screenshots from the same setup. Not run: the extension loaded in a live browser, real voices, and the error, download and Cloud TTS states.

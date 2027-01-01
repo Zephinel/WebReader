@@ -232,7 +232,7 @@ export function FloatingPlayer(props: FloatingPlayerProps) {
           'wr-morph-shell pointer-events-auto relative max-w-[calc(100vw-2.5rem)] origin-bottom-right',
           props.expanded
             ? 'shadow-[0_12px_32px_rgba(28,25,23,0.18)] dark:shadow-2xl'
-            : 'shadow-[0_8px_24px_rgba(28,25,23,0.16)] dark:shadow-xl hover:shadow-[0_10px_28px_rgba(245,158,11,0.22)]',
+            : 'shadow-[0_8px_24px_rgba(28,25,23,0.16)] dark:shadow-xl',
         ]}
       >
         {/* Outer fade wrapper decoupling visibility transition from continuous ripple & sweep animations */}
@@ -307,11 +307,14 @@ export function FloatingPlayer(props: FloatingPlayerProps) {
             <button
               type="button"
               title={m().floating.prevParagraph}
+              aria-label={m().floating.prevParagraph}
               tabindex={props.expanded ? 0 : -1}
               onClick={() => props.onStep(-1)}
               class="flex h-8 w-7 shrink-0 items-center justify-center rounded-lg text-stone-600 transition hover:bg-stone-200/80 hover:text-stone-950 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-white"
             >
-              ‹
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="h-4 w-4" aria-hidden="true">
+                <path d="M10.8284 12.0007L15.7782 16.9504L14.364 18.3646L8 12.0007L14.364 5.63672L15.7782 7.05093L10.8284 12.0007Z" />
+              </svg>
             </button>
 
             <button
@@ -378,11 +381,14 @@ export function FloatingPlayer(props: FloatingPlayerProps) {
             <button
               type="button"
               title={m().floating.nextParagraph}
+              aria-label={m().floating.nextParagraph}
               tabindex={props.expanded ? 0 : -1}
               onClick={() => props.onStep(1)}
               class="flex h-8 w-7 shrink-0 items-center justify-center rounded-lg text-stone-600 transition hover:bg-stone-200/80 hover:text-stone-950 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-white"
             >
-              ›
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="h-4 w-4" aria-hidden="true">
+                <path d="M13.1717 12.0007L8.22192 7.05093L9.63614 5.63672L16.0001 12.0007L9.63614 18.3646L8.22192 16.9504L13.1717 12.0007Z" />
+              </svg>
             </button>
 
             {/* Stop button smoothly slides in while reading/paused/loading */}
@@ -420,21 +426,21 @@ export function FloatingPlayer(props: FloatingPlayerProps) {
             </div>
 
             <div class="mx-0.5 flex min-w-0 flex-1 flex-col overflow-hidden">
-              <span class="truncate text-xs font-medium text-stone-900 dark:text-zinc-100">
+              <span class="truncate text-[13px] font-medium text-stone-900 dark:text-zinc-100">
                 {props.snapshot.document?.title || 'WebReader'}
               </span>
               <div
                 role="status"
                 aria-live="polite"
-                class="mt-0.5 flex min-w-0 items-center gap-1.5 text-[11px] text-stone-500 dark:text-zinc-400"
+                class="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-stone-500 dark:text-zinc-400"
               >
                 <span
                   title={`${engineLabel()} · ${m().statusPhase[props.snapshot.status]}`}
                   class={[
-                    'inline-flex min-w-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium',
+                    'inline-flex min-w-0 items-center gap-1.5',
                     isErrored()
-                      ? 'bg-red-500/12 text-red-700 dark:bg-red-500/15 dark:text-red-300'
-                      : 'bg-amber-500/12 text-amber-800 dark:bg-zinc-800 dark:text-amber-300',
+                      ? 'text-red-700 dark:text-red-300'
+                      : 'text-stone-600 dark:text-zinc-400',
                   ]}
                 >
                   <span
@@ -473,9 +479,9 @@ export function FloatingPlayer(props: FloatingPlayerProps) {
               title={m().floating.cycleRate}
               tabindex={props.expanded ? 0 : -1}
               onClick={() => props.onCycleRate()}
-              class="flex h-8 min-w-[38px] shrink-0 items-center justify-center whitespace-nowrap rounded-lg border border-stone-300 bg-white px-2 text-[11px] font-medium tabular-nums text-stone-700 transition hover:border-stone-400 hover:bg-stone-100 active:scale-95 dark:border-zinc-700 dark:bg-transparent dark:text-zinc-200 dark:hover:border-zinc-500 dark:hover:bg-zinc-800"
+              class="flex h-8 min-w-10 shrink-0 items-center justify-center whitespace-nowrap rounded-lg border border-stone-300 bg-white px-2 text-xs font-medium tabular-nums text-stone-700 transition hover:border-stone-400 hover:bg-stone-100 active:scale-95 dark:border-zinc-700 dark:bg-transparent dark:text-zinc-200 dark:hover:border-zinc-500 dark:hover:bg-zinc-800"
             >
-              {props.rate.toFixed(2).replace(/\.00$/, '')}×
+              {Number(props.rate.toFixed(2))}×
             </button>
 
             <button
@@ -484,7 +490,7 @@ export function FloatingPlayer(props: FloatingPlayerProps) {
               aria-label={m().floating.openSidePanelTitle}
               tabindex={props.expanded ? 0 : -1}
               onClick={() => props.onOpenSidePanel()}
-              class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-stone-300 bg-white text-stone-700 transition hover:border-amber-500/70 hover:bg-amber-50 hover:text-amber-800 active:scale-95 dark:border-zinc-700 dark:bg-transparent dark:text-zinc-200 dark:hover:border-amber-400/60 dark:hover:bg-zinc-800 dark:hover:text-amber-300"
+              class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-stone-300 bg-white text-stone-700 transition hover:border-stone-400 hover:bg-stone-100 active:scale-95 dark:border-zinc-700 dark:bg-transparent dark:text-zinc-200 dark:hover:border-zinc-500 dark:hover:bg-zinc-800"
             >
               <svg
                 xmlns="http://www.w3.org/2000/svg"
@@ -500,11 +506,14 @@ export function FloatingPlayer(props: FloatingPlayerProps) {
             <button
               type="button"
               title={m().floating.stopAndCollapse}
+              aria-label={m().floating.stopAndCollapse}
               tabindex={props.expanded ? 0 : -1}
               onClick={() => props.onClose()}
-              class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-stone-500 transition hover:bg-stone-200/80 hover:text-stone-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white"
+              class="flex h-8 w-7 shrink-0 items-center justify-center rounded-lg text-stone-500 transition hover:bg-stone-200/80 hover:text-stone-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white"
             >
-              ×
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="h-4 w-4" aria-hidden="true">
+                <path d="M11.9997 10.5865L16.9495 5.63672L18.3637 7.05093L13.4139 12.0007L18.3637 16.9504L16.9495 18.3646L11.9997 13.4149L7.04996 18.3646L5.63574 16.9504L10.5855 12.0007L5.63574 7.05093L7.04996 5.63672L11.9997 10.5865Z" />
+              </svg>
             </button>
           </div>
           </Show>

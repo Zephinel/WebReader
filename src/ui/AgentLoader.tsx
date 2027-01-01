@@ -7,7 +7,7 @@ import {
   type AgentLoaderState,
 } from './agent-loader-engine';
 
-export type AgentLoaderSurface = 'amber' | 'ai-button' | 'button' | 'card' | 'canvas';
+export type AgentLoaderSurface = 'amber' | 'button' | 'card' | 'canvas';
 
 export interface AgentLoaderProps {
   state: AgentLoaderState;
@@ -26,10 +26,6 @@ function resolveSurfacePalette(
   switch (surface) {
     case 'amber':
       return { bg: '#f59e0b', ink: '#09090b', errorInk: '#7f1d1d' };
-    case 'ai-button':
-      return theme === 'dark'
-        ? { bg: '#18181b', ink: '#fde68a', errorInk: '#f87171' }
-        : { bg: '#fffbeb', ink: '#92400e', errorInk: '#dc2626' };
     case 'button':
       return theme === 'dark'
         ? { bg: '#27272a', ink: '#f4f4f5', errorInk: '#f87171' }

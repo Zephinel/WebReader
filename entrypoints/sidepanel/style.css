@@ -47,3 +47,42 @@ select:focus-visible {
 .dark select:focus-visible {
   border-color: rgba(245, 158, 11, 0.7);
 }
+
+.wr-range {
+  --wr-range-track: #d6d3d1;
+  --wr-range-accent: #d97706;
+  height: 16px;
+  appearance: none;
+  background: transparent;
+}
+
+:root[data-theme="dark"] .wr-range {
+  --wr-range-track: #3f3f46;
+  --wr-range-accent: #f59e0b;
+}
+
+/* The fill ends at the centre of the 16px thumb. */
+.wr-range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(
+    to right,
+    var(--wr-range-accent) calc(8px + (100% - 16px) * var(--wr-range-fill)),
+    var(--wr-range-track) 0
+  );
+}
+
+.wr-range::-webkit-slider-thumb {
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
+  appearance: none;
+  border-radius: 50%;
+  background: var(--wr-range-accent);
+}
+
+.wr-range:focus-visible {
+  outline: 2px solid var(--wr-range-accent);
+  outline-offset: 4px;
+  border-radius: 4px;
+}

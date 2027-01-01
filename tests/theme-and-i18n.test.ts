@@ -71,7 +71,7 @@ describe('theme and i18n', () => {
     const settings = createRecommendedSettings('macos');
 
     expect(formatEngineStatusLine(createEmptySnapshot(1, 'auto'), 'en')).toBe(
-      'Smart Auto · Click the page button or Start Reading',
+      'Smart Auto · Idle',
     );
 
     const playing = applyProgressTransition(

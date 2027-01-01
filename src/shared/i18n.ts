@@ -49,8 +49,6 @@ export interface UiMessages {
     recommended: string;
     custom: string;
     current: string;
-    expand: string;
-    collapse: string;
     localOnlyKeyHint: string;
     localShort: string;
   };
@@ -81,6 +79,7 @@ export interface UiMessages {
 
   reader: {
     pause: string;
+    resume: string;
     startReading: string;
     prevParagraph: string;
     nextParagraph: string;
@@ -91,7 +90,6 @@ export interface UiMessages {
     restoreTitle: string;
     reExtract: string;
     emptyPrompt: string;
-    extractAndRead: string;
     hiddenFiltered: (count: number) => string;
     hideFiltered: (count: number) => string;
     badgeCode: string;
@@ -318,8 +316,6 @@ export const MESSAGES: Record<UiLocale, UiMessages> = {
       recommended: '推荐',
       custom: '自定义',
       current: '当前',
-      expand: '展开 ▾',
-      collapse: '收起 ▴',
       localOnlyKeyHint: '仅保存在本机浏览器',
       localShort: '本机',
     },
@@ -350,6 +346,7 @@ export const MESSAGES: Record<UiLocale, UiMessages> = {
 
     reader: {
       pause: '暂停',
+      resume: '继续',
       startReading: '开始朗读',
       prevParagraph: '上一段',
       nextParagraph: '下一段',
@@ -359,8 +356,7 @@ export const MESSAGES: Record<UiLocale, UiMessages> = {
       restore: '还原',
       restoreTitle: '还原为 AI 精筛前的原始正文',
       reExtract: '重新提取',
-      emptyPrompt: '尚未提取当前网页正文。',
-      extractAndRead: '提取并朗读当前页',
+      emptyPrompt: '点击「开始朗读」，正文会显示在这里',
       hiddenFiltered: (count) => `已隐藏 ${count} 段`,
       hideFiltered: (count) => `隐藏已过滤 (${count})`,
       badgeCode: '代码',
@@ -388,14 +384,14 @@ export const MESSAGES: Record<UiLocale, UiMessages> = {
       languageEn: 'English',
 
       voiceModeTitle: '语音方案',
-      autoDesc: '本机在线优先加速，否则自动用离线语音，未下载时系统语音兜底',
+      autoDesc: '优先本机加速，其次离线语音，最后系统语音',
       autoBadgeLocalOnline: '本机在线',
       autoBadgeOfflineReady: '离线已就绪',
       autoBadgeSystem: '系统语音',
-      autoQuickDownloadMili: '一键下载离线中文语音（仅 7 MB，音质远超系统语音）',
+      autoQuickDownloadMili: '下载离线中文语音（约 7 MB）',
       downloadingOfflineZh: '正在下载离线中文语音…',
 
-      offlineZhDesc: 'mili-tts · 约 7 MB · 秒开流畅',
+      offlineZhDesc: 'mili-tts · 约 7 MB · 适合中文文章',
       offlineBiDesc: 'Kokoro-82M · 适合中英混排长文',
       readyWithSize: (size) => `已就绪 · ${size}`,
       downloadWithSize: (size) => `下载 (${size})`,
@@ -403,13 +399,13 @@ export const MESSAGES: Record<UiLocale, UiMessages> = {
       deleteMiliTitle: '删除本地缓存的 mili-tts 模型',
       deleteKokoroTitle: '删除本地缓存的 Kokoro 模型',
 
-      localAccelDescMac: 'macOS mlx-audio · Apple Silicon 极速零停顿',
-      localAccelDescOther: 'Windows / Linux · Kokoro-FastAPI (CUDA/CPU) 零停顿',
+      localAccelDescMac: 'macOS · mlx-audio · 需 Apple Silicon',
+      localAccelDescOther: 'Windows / Linux · Kokoro-FastAPI (CUDA/CPU)',
       connected: '已连接',
       notStarted: '未启动',
       checking: '检测中…',
 
-      cloudTtsDesc: 'Qwen-Audio-4 / CosyVoice2 / Kokoro / Fish · 仅手动切换生效',
+      cloudTtsDesc: 'Qwen / CosyVoice2 / Kokoro / Fish · 需手动选用',
       cloudBadgePending: '待配置',
       cloudBadgeKeySet: '已填 Key',
       cloudBadgeConfigured: '已配置',
@@ -438,7 +434,7 @@ export const MESSAGES: Record<UiLocale, UiMessages> = {
       testingPreview: '合成试听中…',
       cloudPermissionDenied: '未授予该云端域名的访问权限，请允许后重试',
 
-      presetFastTitle: '极速流畅（推荐）',
+      presetFastTitle: '快速（推荐）',
       presetFastSubMac: 'Kokoro-82M · M1 4×实时',
       presetFastSubOther: 'Kokoro-FastAPI · :8880',
       presetExpressiveTitle: '高表现力',
@@ -507,7 +503,7 @@ export const MESSAGES: Record<UiLocale, UiMessages> = {
     },
 
     runtime: {
-      idleStatusHint: (modeLabel) => `${modeLabel} · 点击页面悬浮按钮或「开始朗读」`,
+      idleStatusHint: (modeLabel) => `${modeLabel} · 待机`,
       autoStatusLine: (engine, backendSuffix, phase) =>
         `智能自动 → ${engine}${backendSuffix} · ${phase}`,
       fixedStatusLine: (modeLabel, backendSuffix, phase) =>
@@ -599,8 +595,6 @@ export const MESSAGES: Record<UiLocale, UiMessages> = {
       recommended: 'Recommended',
       custom: 'Custom',
       current: 'Current',
-      expand: 'Expand ▾',
-      collapse: 'Collapse ▴',
       localOnlyKeyHint: 'Stored locally in browser only',
       localShort: 'Local',
     },
@@ -631,6 +625,7 @@ export const MESSAGES: Record<UiLocale, UiMessages> = {
 
     reader: {
       pause: 'Pause',
+      resume: 'Resume',
       startReading: 'Start Reading',
       prevParagraph: 'Prev',
       nextParagraph: 'Next',
@@ -640,8 +635,7 @@ export const MESSAGES: Record<UiLocale, UiMessages> = {
       restore: 'Restore',
       restoreTitle: 'Restore original article before AI Filter',
       reExtract: 'Re-extract',
-      emptyPrompt: 'No article extracted from this page yet.',
-      extractAndRead: 'Extract & Read Page',
+      emptyPrompt: 'Click Start Reading to show the article here',
       hiddenFiltered: (count) => `${count} hidden`,
       hideFiltered: (count) => `Hide filtered (${count})`,
       badgeCode: 'Code',
@@ -669,14 +663,14 @@ export const MESSAGES: Record<UiLocale, UiMessages> = {
       languageEn: 'English',
 
       voiceModeTitle: 'Voice Engine',
-      autoDesc: 'Uses local server when online, offline voices next, and System Voice as fallback',
+      autoDesc: 'Local server first, then offline, then System Voice',
       autoBadgeLocalOnline: 'Local Online',
       autoBadgeOfflineReady: 'Offline Ready',
       autoBadgeSystem: 'System Voice',
-      autoQuickDownloadMili: 'Download Offline Chinese voice (only 7 MB, much clearer than System Voice)',
+      autoQuickDownloadMili: 'Download Offline Chinese voice (~7 MB)',
       downloadingOfflineZh: 'Downloading Offline Chinese voice…',
 
-      offlineZhDesc: 'mili-tts · ~7 MB · Instant Mandarin',
+      offlineZhDesc: 'mili-tts · ~7 MB · For Mandarin articles',
       offlineBiDesc: 'Kokoro-82M · Best for English & mixed articles',
       readyWithSize: (size) => `Ready · ${size}`,
       downloadWithSize: (size) => `Download (${size})`,
@@ -684,13 +678,13 @@ export const MESSAGES: Record<UiLocale, UiMessages> = {
       deleteMiliTitle: 'Delete cached mili-tts model',
       deleteKokoroTitle: 'Delete cached Kokoro model',
 
-      localAccelDescMac: 'macOS mlx-audio · Fast zero-pause on Apple Silicon',
-      localAccelDescOther: 'Windows / Linux · Kokoro-FastAPI (CUDA/CPU) zero-pause',
+      localAccelDescMac: 'macOS · mlx-audio · Needs Apple Silicon',
+      localAccelDescOther: 'Windows / Linux · Kokoro-FastAPI (CUDA/CPU)',
       connected: 'Connected',
       notStarted: 'Offline',
       checking: 'Checking…',
 
-      cloudTtsDesc: 'Qwen-Audio-4 / CosyVoice2 / Kokoro / Fish · Manual opt-in only',
+      cloudTtsDesc: 'Qwen / CosyVoice2 / Kokoro / Fish · Opt-in only',
       cloudBadgePending: 'Not set',
       cloudBadgeKeySet: 'Key set',
       cloudBadgeConfigured: 'Configured',
@@ -719,7 +713,7 @@ export const MESSAGES: Record<UiLocale, UiMessages> = {
       testingPreview: 'Synthesizing…',
       cloudPermissionDenied: 'Host permission for this cloud domain was denied. Allow access and try again.',
 
-      presetFastTitle: 'Fast & Smooth (Recommended)',
+      presetFastTitle: 'Fast (Recommended)',
       presetFastSubMac: 'Kokoro-82M · M1 4× realtime',
       presetFastSubOther: 'Kokoro-FastAPI · :8880',
       presetExpressiveTitle: 'Expressive',
@@ -788,7 +782,7 @@ export const MESSAGES: Record<UiLocale, UiMessages> = {
     },
 
     runtime: {
-      idleStatusHint: (modeLabel) => `${modeLabel} · Click the page button or Start Reading`,
+      idleStatusHint: (modeLabel) => `${modeLabel} · Idle`,
       autoStatusLine: (engine, backendSuffix, phase) =>
         `Smart Auto → ${engine}${backendSuffix} · ${phase}`,
       fixedStatusLine: (modeLabel, backendSuffix, phase) =>

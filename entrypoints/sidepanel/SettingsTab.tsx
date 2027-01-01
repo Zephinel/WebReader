@@ -116,6 +116,10 @@ export interface SettingsTabProps {
   onLocalNotice: (notice: ActiveNotice) => void;
 }
 
+/** Every select and text field in Settings shares this, so they keep one height and padding. */
+const FIELD_CLASS =
+  'h-9 w-full rounded-lg border border-stone-300 bg-white px-3 text-[13px] text-stone-900 placeholder:text-stone-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder:text-zinc-400';
+
 export function SettingsTab(props: SettingsTabProps) {
   const hostPlatform = detectHostPlatform();
   const [sidecarPlatformTab, setSidecarPlatformTab] = createSignal<'macos' | 'windows'>(
@@ -495,25 +499,25 @@ export function SettingsTab(props: SettingsTabProps) {
   ]);
 
   return (
-    <main class="flex-1 space-y-4 overflow-y-auto px-4 py-4 text-xs">
+    <main class="flex-1 space-y-6 overflow-y-auto px-4 py-4 text-[13px]">
       {/* 0. Appearance & Language */}
       <section class="space-y-2">
         <h2 class="font-semibold text-stone-800 dark:text-zinc-200">
           {m().settings.appearanceTitle}
         </h2>
-        <div class="space-y-2.5 rounded-xl border border-stone-200 bg-white p-3 shadow-[0_1px_2px_rgba(28,25,23,0.03)] dark:border-zinc-800 dark:bg-zinc-900/50 dark:shadow-none">
+        <div class="space-y-3 rounded-xl border border-stone-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900/50">
           <div class="flex items-center justify-between gap-2">
-            <span class="text-[11px] text-stone-600 dark:text-zinc-400">
+            <span class="text-xs text-stone-600 dark:text-zinc-400">
               {m().settings.themeLabel}
             </span>
-            <div class="flex rounded-lg bg-stone-100 p-0.5 text-[11px] dark:bg-zinc-950">
+            <div class="flex rounded-lg bg-stone-100 p-0.5 text-xs dark:bg-zinc-950">
               <For each={themeOptions()}>
                 {(opt) => (
                   <button
                     type="button"
                     onClick={() => void props.onPatchSettings({ theme: opt.id })}
                     class={[
-                      'rounded-md px-2.5 py-1 transition',
+                      'h-7 rounded-md px-3 transition',
                       {
                         'bg-white font-medium text-stone-950 shadow-2xs dark:bg-zinc-800 dark:text-white dark:shadow-none':
                           settings().theme === opt.id,
@@ -530,17 +534,17 @@ export function SettingsTab(props: SettingsTabProps) {
           </div>
 
           <div class="flex items-center justify-between gap-2">
-            <span class="text-[11px] text-stone-600 dark:text-zinc-400">
+            <span class="text-xs text-stone-600 dark:text-zinc-400">
               {m().settings.languageLabel}
             </span>
-            <div class="flex rounded-lg bg-stone-100 p-0.5 text-[11px] dark:bg-zinc-950">
+            <div class="flex rounded-lg bg-stone-100 p-0.5 text-xs dark:bg-zinc-950">
               <For each={languageOptions()}>
                 {(opt) => (
                   <button
                     type="button"
                     onClick={() => void props.onPatchSettings({ language: opt.id })}
                     class={[
-                      'rounded-md px-2.5 py-1 transition',
+                      'h-7 rounded-md px-3 transition',
                       {
                         'bg-white font-medium text-stone-950 shadow-2xs dark:bg-zinc-800 dark:text-white dark:shadow-none':
                           settings().language === opt.id,
@@ -571,7 +575,7 @@ export function SettingsTab(props: SettingsTabProps) {
             {
               'border-amber-500/80 bg-amber-50/75 dark:border-amber-500/70 dark:bg-amber-500/8':
                 settings().routingMode === 'auto',
-              'border-stone-200 bg-white shadow-[0_1px_2px_rgba(28,25,23,0.03)] hover:border-stone-300 dark:border-zinc-800 dark:bg-zinc-900/50 dark:shadow-none dark:hover:border-zinc-700':
+              'border-stone-200 bg-white hover:border-stone-300 dark:border-zinc-800 dark:bg-zinc-900/50 dark:hover:border-zinc-700':
                 settings().routingMode !== 'auto',
             },
           ]}
@@ -586,16 +590,16 @@ export function SettingsTab(props: SettingsTabProps) {
                 <span class="font-medium text-stone-950 dark:text-white">
                   {m().routingModes.auto}
                 </span>
-                <span class="rounded bg-amber-500/18 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">
+                <span class="rounded bg-stone-200/75 px-1.5 text-xs text-stone-700 dark:bg-zinc-800 dark:text-zinc-300">
                   {m().common.recommended}
                 </span>
                 <InfoTooltip info={getVoiceModeInfo('auto', props.locale)} />
               </div>
-              <p class="mt-0.5 text-[11px] text-stone-600 dark:text-zinc-400">
+              <p class="mt-0.5 text-xs text-stone-600 dark:text-zinc-400">
                 {m().settings.autoDesc}
               </p>
             </div>
-            <span class="shrink-0 rounded-full bg-stone-100 px-2 py-0.5 text-[10px] text-stone-700 dark:bg-zinc-800 dark:text-zinc-300">
+            <span class="shrink-0 text-xs text-stone-600 dark:text-zinc-400">
               {autoSummaryBadge()}
             </span>
           </button>
@@ -607,27 +611,27 @@ export function SettingsTab(props: SettingsTabProps) {
               !sidecarOnline()
             }
           >
-            <div class="mt-2.5 border-t border-stone-200/90 pt-2 dark:border-zinc-800/80">
+            <div class="mt-3 border-t border-stone-200/90 pt-3 dark:border-zinc-800/80">
               <Show
                 when={miliStatus().status === 'downloading'}
                 fallback={
                   <button
                     type="button"
                     onClick={() => void triggerModelDownload('mili-tts')}
-                    class="w-full rounded-lg bg-amber-500/15 px-2.5 py-1.5 text-[11px] font-medium text-amber-900 transition hover:bg-amber-500/25 dark:text-amber-200"
+                    class="h-8 w-full rounded-lg bg-amber-500/15 px-3 text-xs font-medium text-amber-900 transition hover:bg-amber-500/25 dark:text-amber-200"
                   >
                     {m().settings.autoQuickDownloadMili}
                   </button>
                 }
               >
                 <div class="space-y-1">
-                  <div class="flex justify-between text-[11px] text-amber-800 dark:text-amber-200">
+                  <div class="flex justify-between text-xs text-amber-800 dark:text-amber-200">
                     <span>{m().settings.downloadingOfflineZh}</span>
                     <span>{Math.round(miliStatus().progress * 100)}%</span>
                   </div>
-                  <div class="h-1.5 w-full overflow-hidden rounded-full bg-stone-200 dark:bg-zinc-800">
+                  <div class="h-1 w-full overflow-hidden rounded-full bg-stone-200 dark:bg-zinc-800">
                     <div
-                      class="h-full bg-amber-500 transition-[width]"
+                      class="h-full bg-amber-500"
                       style={{ width: `${Math.max(5, Math.round(miliStatus().progress * 100))}%` }}
                     />
                   </div>
@@ -644,7 +648,7 @@ export function SettingsTab(props: SettingsTabProps) {
             {
               'border-amber-500/80 bg-amber-50/75 dark:border-amber-500/70 dark:bg-amber-500/8':
                 settings().routingMode === 'mili-tts',
-              'border-stone-200 bg-white shadow-[0_1px_2px_rgba(28,25,23,0.03)] hover:border-stone-300 dark:border-zinc-800 dark:bg-zinc-900/50 dark:shadow-none dark:hover:border-zinc-700':
+              'border-stone-200 bg-white hover:border-stone-300 dark:border-zinc-800 dark:bg-zinc-900/50 dark:hover:border-zinc-700':
                 settings().routingMode !== 'mili-tts',
             },
           ]}
@@ -661,7 +665,7 @@ export function SettingsTab(props: SettingsTabProps) {
                 </span>
                 <InfoTooltip info={getVoiceModeInfo('mili-tts', props.locale)} />
               </div>
-              <p class="mt-0.5 text-[11px] text-stone-600 dark:text-zinc-400">
+              <p class="mt-0.5 text-xs text-stone-600 dark:text-zinc-400">
                 {m().settings.offlineZhDesc}
               </p>
             </button>
@@ -673,7 +677,7 @@ export function SettingsTab(props: SettingsTabProps) {
                     type="button"
                     disabled={miliStatus().status === 'downloading'}
                     onClick={() => void triggerModelDownload('mili-tts')}
-                    class="rounded-md bg-stone-200/85 px-2.5 py-1 text-[11px] font-medium text-stone-900 hover:bg-stone-300/80 disabled:opacity-50 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700"
+                    class="h-7 rounded-md bg-stone-200/85 px-3 text-xs font-medium text-stone-900 hover:bg-stone-300/80 disabled:opacity-50 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700"
                   >
                     {miliStatus().status === 'downloading'
                       ? `${Math.round(miliStatus().progress * 100)}%`
@@ -684,7 +688,7 @@ export function SettingsTab(props: SettingsTabProps) {
                       type="button"
                       title={m().settings.deleteCachedModelTitle}
                       onClick={() => void triggerClearCache('mili-tts')}
-                      class="rounded-md border border-stone-200 px-2 py-1 text-[11px] text-stone-500 hover:border-red-400 hover:text-red-600 dark:border-zinc-800 dark:text-zinc-400 dark:hover:border-red-500/40 dark:hover:text-red-300"
+                      class="h-7 rounded-md border border-stone-200 px-2 text-xs text-stone-500 hover:border-red-400 hover:text-red-600 dark:border-zinc-800 dark:text-zinc-400 dark:hover:border-red-500/40 dark:hover:text-red-300"
                     >
                       {m().common.delete}
                     </button>
@@ -693,14 +697,14 @@ export function SettingsTab(props: SettingsTabProps) {
               }
             >
               <div class="flex shrink-0 items-center gap-2">
-                <span class="text-[11px] text-emerald-700 dark:text-emerald-400">
+                <span class="text-xs text-emerald-700 dark:text-emerald-400">
                   {m().settings.readyWithSize(formatBytes(miliStatus().cachedBytes))}
                 </span>
                 <button
                   type="button"
                   title={m().settings.deleteMiliTitle}
                   onClick={() => void triggerClearCache('mili-tts')}
-                  class="rounded-md border border-stone-200 px-2 py-0.5 text-[11px] text-stone-500 transition hover:border-red-300 hover:bg-red-50 hover:text-red-600 dark:border-zinc-800 dark:text-zinc-400 dark:hover:border-red-500/40 dark:hover:bg-red-950/40 dark:hover:text-red-300"
+                  class="h-7 rounded-md border border-stone-200 px-2 text-xs text-stone-500 transition hover:border-red-300 hover:bg-red-50 hover:text-red-600 dark:border-zinc-800 dark:text-zinc-400 dark:hover:border-red-500/40 dark:hover:bg-red-950/40 dark:hover:text-red-300"
                 >
                   {m().common.delete}
                 </button>
@@ -710,7 +714,7 @@ export function SettingsTab(props: SettingsTabProps) {
           <Show when={miliStatus().status === 'downloading'}>
             <div class="mt-2 h-1 w-full overflow-hidden rounded-full bg-stone-200 dark:bg-zinc-800">
               <div
-                class="h-full bg-amber-500 transition-[width]"
+                class="h-full bg-amber-500"
                 style={{ width: `${Math.max(5, Math.round(miliStatus().progress * 100))}%` }}
               />
             </div>
@@ -724,7 +728,7 @@ export function SettingsTab(props: SettingsTabProps) {
             {
               'border-amber-500/80 bg-amber-50/75 dark:border-amber-500/70 dark:bg-amber-500/8':
                 settings().routingMode === 'kokoro',
-              'border-stone-200 bg-white shadow-[0_1px_2px_rgba(28,25,23,0.03)] hover:border-stone-300 dark:border-zinc-800 dark:bg-zinc-900/50 dark:shadow-none dark:hover:border-zinc-700':
+              'border-stone-200 bg-white hover:border-stone-300 dark:border-zinc-800 dark:bg-zinc-900/50 dark:hover:border-zinc-700':
                 settings().routingMode !== 'kokoro',
             },
           ]}
@@ -741,7 +745,7 @@ export function SettingsTab(props: SettingsTabProps) {
                 </span>
                 <InfoTooltip info={getVoiceModeInfo('kokoro', props.locale)} />
               </div>
-              <p class="mt-0.5 text-[11px] text-stone-600 dark:text-zinc-400">
+              <p class="mt-0.5 text-xs text-stone-600 dark:text-zinc-400">
                 {m().settings.offlineBiDesc}
               </p>
             </button>
@@ -753,7 +757,7 @@ export function SettingsTab(props: SettingsTabProps) {
                     type="button"
                     disabled={kokoroStatus().status === 'downloading'}
                     onClick={() => void triggerModelDownload('kokoro')}
-                    class="rounded-md bg-stone-200/85 px-2.5 py-1 text-[11px] font-medium text-stone-900 hover:bg-stone-300/80 disabled:opacity-50 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700"
+                    class="h-7 rounded-md bg-stone-200/85 px-3 text-xs font-medium text-stone-900 hover:bg-stone-300/80 disabled:opacity-50 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700"
                   >
                     {kokoroStatus().status === 'downloading'
                       ? `${Math.round(kokoroStatus().progress * 100)}%`
@@ -764,7 +768,7 @@ export function SettingsTab(props: SettingsTabProps) {
                       type="button"
                       title={m().settings.deleteKokoroTitle}
                       onClick={() => void triggerClearCache('kokoro')}
-                      class="rounded-md border border-stone-200 px-2 py-1 text-[11px] text-stone-500 hover:border-red-400 hover:text-red-600 dark:border-zinc-800 dark:text-zinc-400 dark:hover:border-red-500/40 dark:hover:text-red-300"
+                      class="h-7 rounded-md border border-stone-200 px-2 text-xs text-stone-500 hover:border-red-400 hover:text-red-600 dark:border-zinc-800 dark:text-zinc-400 dark:hover:border-red-500/40 dark:hover:text-red-300"
                     >
                       {m().common.delete}
                     </button>
@@ -773,14 +777,14 @@ export function SettingsTab(props: SettingsTabProps) {
               }
             >
               <div class="flex shrink-0 items-center gap-2">
-                <span class="text-[11px] text-emerald-700 dark:text-emerald-400">
+                <span class="text-xs text-emerald-700 dark:text-emerald-400">
                   {m().settings.readyWithSize(formatBytes(kokoroStatus().cachedBytes))}
                 </span>
                 <button
                   type="button"
                   title={m().settings.deleteKokoroTitle}
                   onClick={() => void triggerClearCache('kokoro')}
-                  class="rounded-md border border-stone-200 px-2 py-0.5 text-[11px] text-stone-500 transition hover:border-red-300 hover:bg-red-50 hover:text-red-600 dark:border-zinc-800 dark:text-zinc-400 dark:hover:border-red-500/40 dark:hover:bg-red-950/40 dark:hover:text-red-300"
+                  class="h-7 rounded-md border border-stone-200 px-2 text-xs text-stone-500 transition hover:border-red-300 hover:bg-red-50 hover:text-red-600 dark:border-zinc-800 dark:text-zinc-400 dark:hover:border-red-500/40 dark:hover:bg-red-950/40 dark:hover:text-red-300"
                 >
                   {m().common.delete}
                 </button>
@@ -790,13 +794,13 @@ export function SettingsTab(props: SettingsTabProps) {
           <Show when={kokoroStatus().status === 'downloading'}>
             <div class="mt-2 h-1 w-full overflow-hidden rounded-full bg-stone-200 dark:bg-zinc-800">
               <div
-                class="h-full bg-emerald-500 transition-[width]"
+                class="h-full bg-amber-500"
                 style={{ width: `${Math.max(4, Math.round(kokoroStatus().progress * 100))}%` }}
               />
             </div>
           </Show>
           <Show when={kokoroStatus().errorMessage}>
-            <p class="mt-1.5 text-[11px] text-red-600 dark:text-red-400">
+            <p class="mt-1.5 text-xs text-red-600 dark:text-red-400">
               {kokoroStatus().errorMessage}
             </p>
           </Show>
@@ -809,7 +813,7 @@ export function SettingsTab(props: SettingsTabProps) {
             {
               'border-amber-500/80 bg-amber-50/75 dark:border-amber-500/70 dark:bg-amber-500/8':
                 settings().routingMode === 'sidecar',
-              'border-stone-200 bg-white shadow-[0_1px_2px_rgba(28,25,23,0.03)] hover:border-stone-300 dark:border-zinc-800 dark:bg-zinc-900/50 dark:shadow-none dark:hover:border-zinc-700':
+              'border-stone-200 bg-white hover:border-stone-300 dark:border-zinc-800 dark:bg-zinc-900/50 dark:hover:border-zinc-700':
                 settings().routingMode !== 'sidecar',
             },
           ]}
@@ -826,7 +830,7 @@ export function SettingsTab(props: SettingsTabProps) {
                 </span>
                 <InfoTooltip info={getVoiceModeInfo('sidecar', props.locale)} />
               </div>
-              <p class="mt-0.5 text-[11px] text-stone-600 dark:text-zinc-400">
+              <p class="mt-0.5 text-xs text-stone-600 dark:text-zinc-400">
                 {hostPlatform === 'macos'
                   ? m().settings.localAccelDescMac
                   : m().settings.localAccelDescOther}
@@ -834,10 +838,10 @@ export function SettingsTab(props: SettingsTabProps) {
             </div>
             <span
               class={[
-                'shrink-0 text-[11px]',
+                'shrink-0 text-xs',
                 {
                   'text-emerald-700 dark:text-emerald-400': sidecarOnline(),
-                  'text-stone-400 dark:text-zinc-500': !sidecarOnline(),
+                  'text-stone-500 dark:text-zinc-400': !sidecarOnline(),
                 },
               ]}
             >
@@ -859,7 +863,7 @@ export function SettingsTab(props: SettingsTabProps) {
             {
               'border-amber-500/80 bg-amber-50/75 dark:border-amber-500/70 dark:bg-amber-500/8':
                 settings().routingMode === 'cloud-tts',
-              'border-stone-200 bg-white shadow-[0_1px_2px_rgba(28,25,23,0.03)] hover:border-stone-300 dark:border-zinc-800 dark:bg-zinc-900/50 dark:shadow-none dark:hover:border-zinc-700':
+              'border-stone-200 bg-white hover:border-stone-300 dark:border-zinc-800 dark:bg-zinc-900/50 dark:hover:border-zinc-700':
                 settings().routingMode !== 'cloud-tts',
             },
           ]}
@@ -874,21 +878,21 @@ export function SettingsTab(props: SettingsTabProps) {
                 <span class="font-medium text-stone-900 dark:text-zinc-100">
                   {m().routingModes['cloud-tts']}
                 </span>
-                <span class="rounded bg-stone-100 px-1.5 py-0.5 text-[10px] text-stone-700 dark:bg-zinc-800 dark:text-zinc-300">
+                <span class="rounded bg-stone-200/75 px-1.5 text-xs text-stone-700 dark:bg-zinc-800 dark:text-zinc-300">
                   {activeCloudTtsText().shortLabel}
                 </span>
                 <InfoTooltip info={getVoiceModeInfo('cloud-tts', props.locale)} />
               </div>
-              <p class="mt-0.5 text-[11px] text-stone-600 dark:text-zinc-400">
+              <p class="mt-0.5 text-xs text-stone-600 dark:text-zinc-400">
                 {m().settings.cloudTtsDesc}
               </p>
             </div>
             <span
               class={[
-                'shrink-0 text-[11px]',
+                'shrink-0 text-xs',
                 {
                   'text-emerald-700 dark:text-emerald-400': cloudTtsStatusBadge().ready,
-                  'text-stone-400 dark:text-zinc-500': !cloudTtsStatusBadge().ready,
+                  'text-stone-500 dark:text-zinc-400': !cloudTtsStatusBadge().ready,
                 },
               ]}
             >
@@ -910,9 +914,9 @@ export function SettingsTab(props: SettingsTabProps) {
           </h2>
 
           <Show when={settings().routingMode === 'cloud-tts'}>
-            <div class="space-y-2.5 rounded-xl border border-stone-200 bg-white p-3 shadow-[0_1px_2px_rgba(28,25,23,0.03)] dark:border-zinc-800 dark:bg-zinc-900/50 dark:shadow-none">
-              <label class="block space-y-1">
-                <span class="text-[11px] text-stone-600 dark:text-zinc-400">
+            <div class="space-y-3 rounded-xl border border-stone-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900/50">
+              <label class="flex flex-col gap-1.5">
+                <span class="text-xs text-stone-600 dark:text-zinc-400">
                   {m().settings.providerLabel}
                 </span>
                 <select
@@ -920,7 +924,7 @@ export function SettingsTab(props: SettingsTabProps) {
                   onChange={(e) =>
                     selectCloudTtsPreset(e.currentTarget.value as CloudTtsPresetId)
                   }
-                  class="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-xs text-stone-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
+                  class={FIELD_CLASS}
                 >
                   <For each={CLOUD_TTS_PRESETS}>
                     {(preset) => (
@@ -930,14 +934,14 @@ export function SettingsTab(props: SettingsTabProps) {
                     )}
                   </For>
                 </select>
-                <p class="text-[10px] text-stone-500 dark:text-zinc-500">
+                <p class="text-xs text-stone-500 dark:text-zinc-400">
                   {activeCloudTtsText().costHint}
                 </p>
               </label>
 
               <Show when={activeCloudTtsPreset().id === 'custom'}>
-                <label class="block space-y-1">
-                  <span class="text-[11px] text-stone-600 dark:text-zinc-400">
+                <label class="flex flex-col gap-1.5">
+                  <span class="text-xs text-stone-600 dark:text-zinc-400">
                     {m().settings.endpointUrlOpenAiLabel}
                   </span>
                   <input
@@ -949,13 +953,13 @@ export function SettingsTab(props: SettingsTabProps) {
                         cloudTts: { ...settings().cloudTts, baseUrl: e.currentTarget.value },
                       })
                     }
-                    class="w-full rounded-lg border border-stone-300 bg-white px-3 py-1.5 font-mono text-[11px] text-stone-900 placeholder:text-stone-400 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500"
+                    class={FIELD_CLASS}
                   />
                 </label>
               </Show>
 
-              <label class="block space-y-1">
-                <span class="text-[11px] text-stone-600 dark:text-zinc-400">
+              <label class="flex flex-col gap-1.5">
+                <span class="text-xs text-stone-600 dark:text-zinc-400">
                   {m().settings.apiKeyLocalLabel}
                 </span>
                 <input
@@ -967,15 +971,15 @@ export function SettingsTab(props: SettingsTabProps) {
                       cloudTts: { ...settings().cloudTts, apiKey: e.currentTarget.value },
                     })
                   }
-                  class="w-full rounded-lg border border-stone-300 bg-white px-3 py-1.5 font-mono text-[11px] text-stone-900 placeholder:text-stone-400 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500"
+                  class={FIELD_CLASS}
                 />
               </label>
 
               <Show
                 when={activeCloudTtsPreset().models.length > 0}
                 fallback={
-                  <label class="block space-y-1">
-                    <span class="flex items-center gap-1.5 text-[11px] text-stone-600 dark:text-zinc-400">
+                  <label class="flex flex-col gap-1.5">
+                    <span class="flex items-center gap-1.5 text-xs text-stone-600 dark:text-zinc-400">
                       <span>{m().settings.modelLabel}</span>
                       <InfoTooltip
                         info={getCloudModelInfo(
@@ -994,13 +998,13 @@ export function SettingsTab(props: SettingsTabProps) {
                           cloudTts: { ...settings().cloudTts, model: e.currentTarget.value },
                         })
                       }
-                      class="w-full rounded-lg border border-stone-300 bg-white px-3 py-1.5 font-mono text-[11px] text-stone-900 placeholder:text-stone-400 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500"
+                      class={FIELD_CLASS}
                     />
                   </label>
                 }
               >
-                <label class="block space-y-1">
-                  <span class="flex items-center gap-1.5 text-[11px] text-stone-600 dark:text-zinc-400">
+                <label class="flex flex-col gap-1.5">
+                  <span class="flex items-center gap-1.5 text-xs text-stone-600 dark:text-zinc-400">
                     <span>{m().settings.modelLabel}</span>
                     <InfoTooltip
                       info={getCloudModelInfo(
@@ -1053,7 +1057,7 @@ export function SettingsTab(props: SettingsTabProps) {
                         cloudTts: { ...settings().cloudTts, model: val, voice: nextVoice },
                       });
                     }}
-                    class="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-xs text-stone-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
+                    class={FIELD_CLASS}
                   >
                     <For each={activeCloudTtsPreset().models}>
                       {(item) => <option value={item.id}>{getOptionLabel(item, props.locale)}</option>}
@@ -1077,7 +1081,7 @@ export function SettingsTab(props: SettingsTabProps) {
                         cloudTts: { ...settings().cloudTts, model: e.currentTarget.value },
                       })
                     }
-                    class="w-full rounded-lg border border-stone-300 bg-white px-3 py-1.5 font-mono text-[11px] text-stone-900 placeholder:text-stone-400 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500"
+                    class={FIELD_CLASS}
                   />
                 </Show>
               </Show>
@@ -1088,8 +1092,8 @@ export function SettingsTab(props: SettingsTabProps) {
                   !activeCloudTtsPreset().voiceOptional
                 }
                 fallback={
-                  <label class="block space-y-1">
-                    <span class="text-[11px] text-stone-600 dark:text-zinc-400">
+                  <label class="flex flex-col gap-1.5">
+                    <span class="text-xs text-stone-600 dark:text-zinc-400">
                       {m().settings.voiceIdLabel}
                     </span>
                     <input
@@ -1104,13 +1108,13 @@ export function SettingsTab(props: SettingsTabProps) {
                           cloudTts: { ...settings().cloudTts, voice: e.currentTarget.value },
                         })
                       }
-                      class="w-full rounded-lg border border-stone-300 bg-white px-3 py-1.5 font-mono text-[11px] text-stone-900 placeholder:text-stone-400 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500"
+                      class={FIELD_CLASS}
                     />
                   </label>
                 }
               >
-                <label class="block space-y-1">
-                  <span class="text-[11px] text-stone-600 dark:text-zinc-400">
+                <label class="flex flex-col gap-1.5">
+                  <span class="text-xs text-stone-600 dark:text-zinc-400">
                     {m().settings.voiceLabel}
                   </span>
                   <select
@@ -1128,7 +1132,7 @@ export function SettingsTab(props: SettingsTabProps) {
                         },
                       });
                     }}
-                    class="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-xs text-stone-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
+                    class={FIELD_CLASS}
                   >
                     <For each={activeCloudTtsVoices()}>
                       {(v) => <option value={v.id}>{getOptionLabel(v, props.locale)}</option>}
@@ -1162,18 +1166,18 @@ export function SettingsTab(props: SettingsTabProps) {
                         cloudTts: { ...settings().cloudTts, voice: e.currentTarget.value },
                       })
                     }
-                    class="w-full rounded-lg border border-stone-300 bg-white px-3 py-1.5 font-mono text-[11px] text-stone-900 placeholder:text-stone-400 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500"
+                    class={FIELD_CLASS}
                   />
                 </Show>
               </Show>
 
-              <div class="space-y-1.5 pt-0.5">
+              <div class="space-y-1.5 pt-1">
                 <div class="flex items-center gap-2">
                   <button
                     type="button"
                     disabled={testingCloudTts()}
                     onClick={() => void runCloudTtsTest()}
-                    class="inline-flex shrink-0 items-center rounded-lg border border-stone-300 bg-stone-100 px-3 py-1.5 text-[11px] font-medium text-stone-900 transition hover:bg-stone-200 disabled:opacity-70 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700"
+                    class="inline-flex shrink-0 items-center h-8 rounded-lg border border-stone-300 bg-stone-100 px-3 text-xs font-medium text-stone-900 transition hover:bg-stone-200 disabled:opacity-70 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700"
                   >
                     <Show when={cloudTestLoaderState()}>
                       {(st) => (
@@ -1192,13 +1196,13 @@ export function SettingsTab(props: SettingsTabProps) {
                     </span>
                   </button>
                   <Show when={cloudTtsTest()?.ok}>
-                    <span class="min-w-0 flex-1 truncate text-[11px] text-emerald-700 dark:text-emerald-400">
+                    <span class="min-w-0 flex-1 truncate text-xs text-emerald-700 dark:text-emerald-400">
                       {cloudTtsTest()?.message}
                     </span>
                   </Show>
                 </div>
                 <Show when={cloudTtsTest() && !cloudTtsTest()?.ok}>
-                  <p class="break-words text-[11px] leading-snug text-red-600 dark:text-red-400">
+                  <p class="break-words text-xs leading-snug text-red-600 dark:text-red-400">
                     {cloudTtsTest()?.message}
                   </p>
                 </Show>
@@ -1207,13 +1211,13 @@ export function SettingsTab(props: SettingsTabProps) {
           </Show>
 
           <Show when={settings().routingMode === 'sidecar'}>
-            <div class="space-y-2.5">
-              <div class="flex rounded-lg border border-stone-200 bg-stone-100 p-0.5 text-[11px] dark:border-zinc-800 dark:bg-zinc-900/70">
+            <div class="space-y-3">
+              <div class="flex rounded-lg border border-stone-200 bg-stone-100 p-0.5 text-xs dark:border-zinc-800 dark:bg-zinc-900/70">
                 <button
                   type="button"
                   onClick={() => setSidecarPlatformTab('macos')}
                   class={[
-                    'flex-1 rounded-md py-1 transition',
+                    'h-7 flex-1 rounded-md transition',
                     {
                       'bg-white font-medium text-stone-950 shadow-2xs dark:bg-zinc-800 dark:text-white dark:shadow-none':
                         sidecarPlatformTab() === 'macos',
@@ -1228,7 +1232,7 @@ export function SettingsTab(props: SettingsTabProps) {
                   type="button"
                   onClick={() => setSidecarPlatformTab('windows')}
                   class={[
-                    'flex-1 rounded-md py-1 transition',
+                    'h-7 flex-1 rounded-md transition',
                     {
                       'bg-white font-medium text-stone-950 shadow-2xs dark:bg-zinc-800 dark:text-white dark:shadow-none':
                         sidecarPlatformTab() === 'windows',
@@ -1252,9 +1256,9 @@ export function SettingsTab(props: SettingsTabProps) {
                         probeSidecar(WINDOWS_KOKORO_SIDECAR_PRESET);
                       }}
                       class={[
-                        'rounded-lg border px-2.5 py-2 text-left transition',
+                        'rounded-lg border px-3 py-2 text-left transition',
                         {
-                          'border-emerald-500/70 bg-emerald-50 text-emerald-900 dark:border-emerald-500/60 dark:bg-emerald-500/12 dark:text-emerald-200':
+                          'border-amber-500/70 bg-amber-50 text-amber-900 dark:border-amber-500/60 dark:bg-amber-500/12 dark:text-amber-200':
                             activeSidecarPreset() === 'kokoro' &&
                             settings().sidecar.baseUrl.includes('8880'),
                           'border-stone-200 bg-white text-stone-700 hover:border-stone-300 dark:border-zinc-800 dark:bg-zinc-900/60 dark:text-zinc-300 dark:hover:border-zinc-700':
@@ -1269,7 +1273,7 @@ export function SettingsTab(props: SettingsTabProps) {
                         <span class="font-medium">{m().settings.presetFastTitle}</span>
                         <InfoTooltip info={getLocalPresetInfo('win-kokoro', props.locale)} />
                       </div>
-                      <div class="mt-0.5 text-[10px] opacity-75">
+                      <div class="mt-0.5 text-xs opacity-80">
                         {m().settings.presetFastSubOther}
                       </div>
                     </button>
@@ -1280,7 +1284,7 @@ export function SettingsTab(props: SettingsTabProps) {
                         probeSidecar(WINDOWS_QWEN3_SIDECAR_PRESET);
                       }}
                       class={[
-                        'rounded-lg border px-2.5 py-2 text-left transition',
+                        'rounded-lg border px-3 py-2 text-left transition',
                         {
                           'border-amber-500/70 bg-amber-50 text-amber-900 dark:border-amber-500/60 dark:bg-amber-500/12 dark:text-amber-200':
                             activeSidecarPreset() === 'qwen3' &&
@@ -1297,7 +1301,7 @@ export function SettingsTab(props: SettingsTabProps) {
                         <span class="font-medium">{m().settings.presetExpressiveTitle}</span>
                         <InfoTooltip info={getLocalPresetInfo('win-qwen3', props.locale)} />
                       </div>
-                      <div class="mt-0.5 text-[10px] opacity-75">
+                      <div class="mt-0.5 text-xs opacity-80">
                         {m().settings.presetExpressiveSubOther}
                       </div>
                     </button>
@@ -1312,9 +1316,9 @@ export function SettingsTab(props: SettingsTabProps) {
                       probeSidecar(MLX_KOKORO_SIDECAR_PRESET);
                     }}
                     class={[
-                      'rounded-lg border px-2.5 py-2 text-left transition',
+                      'rounded-lg border px-3 py-2 text-left transition',
                       {
-                        'border-emerald-500/70 bg-emerald-50 text-emerald-900 dark:border-emerald-500/60 dark:bg-emerald-500/12 dark:text-emerald-200':
+                        'border-amber-500/70 bg-amber-50 text-amber-900 dark:border-amber-500/60 dark:bg-amber-500/12 dark:text-amber-200':
                           activeSidecarPreset() === 'kokoro' &&
                           settings().sidecar.model.toLowerCase().includes('mlx'),
                         'border-stone-200 bg-white text-stone-700 hover:border-stone-300 dark:border-zinc-800 dark:bg-zinc-900/60 dark:text-zinc-300 dark:hover:border-zinc-700':
@@ -1329,7 +1333,7 @@ export function SettingsTab(props: SettingsTabProps) {
                       <span class="font-medium">{m().settings.presetFastTitle}</span>
                       <InfoTooltip info={getLocalPresetInfo('mac-kokoro', props.locale)} />
                     </div>
-                    <div class="mt-0.5 text-[10px] opacity-75">
+                    <div class="mt-0.5 text-xs opacity-80">
                       {m().settings.presetFastSubMac}
                     </div>
                   </button>
@@ -1340,7 +1344,7 @@ export function SettingsTab(props: SettingsTabProps) {
                       probeSidecar(MLX_QWEN3_SIDECAR_PRESET);
                     }}
                     class={[
-                      'rounded-lg border px-2.5 py-2 text-left transition',
+                      'rounded-lg border px-3 py-2 text-left transition',
                       {
                         'border-amber-500/70 bg-amber-50 text-amber-900 dark:border-amber-500/60 dark:bg-amber-500/12 dark:text-amber-200':
                           activeSidecarPreset() === 'qwen3' &&
@@ -1357,15 +1361,15 @@ export function SettingsTab(props: SettingsTabProps) {
                       <span class="font-medium">{m().settings.presetExpressiveTitle}</span>
                       <InfoTooltip info={getLocalPresetInfo('mac-qwen3', props.locale)} />
                     </div>
-                    <div class="mt-0.5 text-[10px] opacity-75">
+                    <div class="mt-0.5 text-xs opacity-80">
                       {m().settings.presetExpressiveSubMac}
                     </div>
                   </button>
                 </div>
               </Show>
 
-              <label class="block space-y-1">
-                <span class="text-[11px] text-stone-600 dark:text-zinc-400">
+              <label class="flex flex-col gap-1.5">
+                <span class="text-xs text-stone-600 dark:text-zinc-400">
                   {m().settings.localVoiceLabel}
                 </span>
                 <select
@@ -1375,7 +1379,7 @@ export function SettingsTab(props: SettingsTabProps) {
                       sidecar: { ...settings().sidecar, voice: e.currentTarget.value },
                     })
                   }
-                  class="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-xs text-stone-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
+                  class={FIELD_CLASS}
                 >
                   <For each={sidecarVoiceOptions()}>
                     {(voice) => <option value={voice.id}>{voice.label}</option>}
@@ -1384,7 +1388,7 @@ export function SettingsTab(props: SettingsTabProps) {
               </label>
 
               <Show when={!sidecarOnline()}>
-                <div class="space-y-1 rounded-lg border border-stone-200 bg-stone-100/80 px-2.5 py-2 text-[10px] text-stone-600 dark:border-zinc-800/80 dark:bg-zinc-950/70 dark:text-zinc-400">
+                <div class="space-y-1 rounded-lg border border-stone-200 bg-stone-100/80 px-3 py-2 text-xs text-stone-600 dark:border-zinc-800/80 dark:bg-zinc-950/70 dark:text-zinc-400">
                   <Show
                     when={sidecarPlatformTab() === 'macos'}
                     fallback={
@@ -1392,10 +1396,10 @@ export function SettingsTab(props: SettingsTabProps) {
                         <p class="text-stone-800 dark:text-zinc-300">
                           {m().settings.quickStartOther}
                         </p>
-                        <code class="block overflow-x-auto rounded bg-white px-2 py-1 font-mono text-[10px] text-amber-800 dark:bg-zinc-900 dark:text-amber-200/90">
+                        <code class="block overflow-x-auto rounded bg-white px-2 py-1 font-mono text-xs text-amber-800 dark:bg-zinc-900 dark:text-amber-200/90">
                           docker run --gpus all -p 127.0.0.1:8880:8880 ghcr.io/remsky/kokoro-fastapi-gpu:latest
                         </code>
-                        <p class="text-stone-500 dark:text-zinc-500">
+                        <p>
                           {m().settings.quickStartOtherCpuPrefix}
                           <code class="font-mono">kokoro-fastapi-cpu:latest</code>
                           {m().settings.quickStartOtherCpuMid}
@@ -1408,7 +1412,7 @@ export function SettingsTab(props: SettingsTabProps) {
                     <p class="text-stone-800 dark:text-zinc-300">
                       {m().settings.quickStartMac}
                     </p>
-                    <code class="block overflow-x-auto rounded bg-white px-2 py-1 font-mono text-[10px] text-amber-800 dark:bg-zinc-900 dark:text-amber-200/90">
+                    <code class="block overflow-x-auto rounded bg-white px-2 py-1 font-mono text-xs text-amber-800 dark:bg-zinc-900 dark:text-amber-200/90">
                       python -m mlx_audio.server --host 127.0.0.1 --port 8000
                     </code>
                   </Show>
@@ -1428,7 +1432,7 @@ export function SettingsTab(props: SettingsTabProps) {
                   })
                   .then(() => refreshModelStatuses());
               }}
-              class="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-xs text-stone-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
+              class={FIELD_CLASS}
             >
               <For each={MILI_VOICES}>
                 {(voice) => <option value={voice.id}>{getOptionLabel(voice, props.locale)}</option>}
@@ -1447,7 +1451,7 @@ export function SettingsTab(props: SettingsTabProps) {
                   },
                 })
               }
-              class="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-xs text-stone-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
+              class={FIELD_CLASS}
             >
               <For each={KOKORO_VOICES}>
                 {(voice) => <option value={voice.id}>{getOptionLabel(voice, props.locale)}</option>}
@@ -1458,8 +1462,8 @@ export function SettingsTab(props: SettingsTabProps) {
           <Show when={settings().routingMode === 'auto'}>
             <div class="space-y-2">
               <Show when={settings().sidecar.enabled && sidecarOnline()}>
-                <label class="block space-y-1">
-                  <span class="text-[11px] text-stone-600 dark:text-zinc-400">
+                <label class="flex flex-col gap-1.5">
+                  <span class="text-xs text-stone-600 dark:text-zinc-400">
                     {m().settings.localVoiceActiveLabel(
                       activeSidecarPreset() === 'qwen3' ? 'Qwen3-TTS' : 'Kokoro-82M',
                     )}
@@ -1471,7 +1475,7 @@ export function SettingsTab(props: SettingsTabProps) {
                         sidecar: { ...settings().sidecar, voice: e.currentTarget.value },
                       })
                     }
-                    class="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs text-stone-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
+                    class={FIELD_CLASS}
                   >
                     <For each={sidecarVoiceOptions()}>
                       {(voice) => <option value={voice.id}>{voice.label}</option>}
@@ -1480,8 +1484,8 @@ export function SettingsTab(props: SettingsTabProps) {
                 </label>
               </Show>
               <div class="grid grid-cols-2 gap-2">
-                <label class="block space-y-1">
-                  <span class="text-[11px] text-stone-600 dark:text-zinc-400">
+                <label class="flex flex-col gap-1.5">
+                  <span class="text-xs text-stone-600 dark:text-zinc-400">
                     {m().settings.offlineZhVoiceLabel}
                   </span>
                   <select
@@ -1494,7 +1498,7 @@ export function SettingsTab(props: SettingsTabProps) {
                         })
                         .then(() => refreshModelStatuses());
                     }}
-                    class="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs text-stone-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
+                    class={FIELD_CLASS}
                   >
                     <For each={MILI_VOICES}>
                       {(voice) => (
@@ -1503,8 +1507,8 @@ export function SettingsTab(props: SettingsTabProps) {
                     </For>
                   </select>
                 </label>
-                <label class="block space-y-1">
-                  <span class="text-[11px] text-stone-600 dark:text-zinc-400">
+                <label class="flex flex-col gap-1.5">
+                  <span class="text-xs text-stone-600 dark:text-zinc-400">
                     {m().settings.offlineBiVoiceLabel}
                   </span>
                   <select
@@ -1517,7 +1521,7 @@ export function SettingsTab(props: SettingsTabProps) {
                         },
                       })
                     }
-                    class="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs text-stone-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
+                    class={FIELD_CLASS}
                   >
                     <For each={KOKORO_VOICES}>
                       {(voice) => (
@@ -1539,7 +1543,7 @@ export function SettingsTab(props: SettingsTabProps) {
             {m().settings.speedTitle}
           </h2>
           <span class="tabular-nums text-stone-700 dark:text-zinc-300">
-            {settings().playbackRate.toFixed(2)}×
+            {Number(settings().playbackRate.toFixed(2))}×
           </span>
         </div>
         <input
@@ -1549,7 +1553,9 @@ export function SettingsTab(props: SettingsTabProps) {
           step="0.05"
           value={settings().playbackRate}
           onInput={(e) => setPlaybackRate(Number(e.currentTarget.value))}
-          class="w-full accent-amber-600 dark:accent-amber-500"
+          aria-label={m().settings.speedTitle}
+          style={{ '--wr-range-fill': String((settings().playbackRate - 0.75) / 1.25) }}
+          class="wr-range w-full"
         />
         <div class="flex gap-1.5">
           <For each={QUICK_RATES}>
@@ -1558,7 +1564,7 @@ export function SettingsTab(props: SettingsTabProps) {
                 type="button"
                 onClick={() => setPlaybackRate(rate)}
                 class={[
-                  'flex-1 rounded-md border py-1 text-[11px] tabular-nums transition',
+                  'h-7 flex-1 rounded-md border text-xs tabular-nums transition',
                   {
                     'border-amber-500/70 bg-amber-50 font-medium text-amber-900 dark:border-amber-500/60 dark:bg-amber-500/15 dark:text-amber-200':
                       Math.abs(settings().playbackRate - rate) < 0.01,
@@ -1578,31 +1584,40 @@ export function SettingsTab(props: SettingsTabProps) {
       <section class="rounded-xl border border-stone-200 bg-white/85 dark:border-zinc-800/90 dark:bg-zinc-900/35">
         <button
           type="button"
+          aria-expanded={showLlmSettings() ? 'true' : 'false'}
           onClick={() => setShowLlmSettings((v) => !v)}
-          class="flex w-full items-center justify-between px-3 py-2.5 text-left text-stone-800 hover:text-stone-950 dark:text-zinc-300 dark:hover:text-white"
+          class="flex h-11 w-full items-center justify-between gap-2 px-3 text-left text-stone-800 hover:text-stone-950 dark:text-zinc-300 dark:hover:text-white"
         >
           <span class="font-medium">{m().settings.aiDrawerTitle}</span>
-          <span class="text-[11px] text-stone-500 dark:text-zinc-500">
+          <span class="flex items-center gap-1 text-xs text-stone-600 dark:text-zinc-400">
             {activeLlmShortName()}
-            {settings().llm.autoRefine ? m().settings.aiAutoTag : ''} ·{' '}
-            {showLlmSettings() ? m().common.collapse : m().common.expand}
+            {settings().llm.autoRefine ? m().settings.aiAutoTag : ''}
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              viewBox="0 0 24 24"
+              fill="currentColor"
+              class={['h-4 w-4 transition-transform duration-150', showLlmSettings() ? 'rotate-180' : '']}
+              aria-hidden="true"
+            >
+              <path d="M11.9999 13.1714L16.9497 8.22168L18.3639 9.63589L11.9999 15.9999L5.63599 9.63589L7.0502 8.22168L11.9999 13.1714Z" />
+            </svg>
           </span>
         </button>
 
         <Show when={showLlmSettings()}>
           <div class="space-y-3 border-t border-stone-200/80 px-3 py-3 dark:border-zinc-800/80">
-            <p class="text-[11px] text-stone-600 dark:text-zinc-400">
+            <p class="text-xs text-stone-600 dark:text-zinc-400">
               {m().settings.aiDrawerDesc}
             </p>
 
-            <label class="block space-y-1">
-              <span class="text-[11px] text-stone-600 dark:text-zinc-400">
+            <label class="flex flex-col gap-1.5">
+              <span class="text-xs text-stone-600 dark:text-zinc-400">
                 {m().settings.providerLabel}
               </span>
               <select
                 value={activeLlmPreset().id}
                 onChange={(e) => selectLlmPreset(e.currentTarget.value as LlmPresetId)}
-                class="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs text-stone-900 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100"
+                class={FIELD_CLASS}
               >
                 <optgroup label={m().settings.aiGroupLocal}>
                   <For each={LLM_PROVIDER_PRESETS.filter((p) => p.group === 'local')}>
@@ -1631,8 +1646,8 @@ export function SettingsTab(props: SettingsTabProps) {
             <Show when={activeLlmPreset().id !== 'chrome-ai'}>
               <div class="space-y-2">
                 <Show when={activeLlmPreset().id === 'custom'}>
-                  <label class="block space-y-1">
-                    <span class="text-[11px] text-stone-600 dark:text-zinc-400">
+                  <label class="flex flex-col gap-1.5">
+                    <span class="text-xs text-stone-600 dark:text-zinc-400">
                       {m().settings.endpointUrlLabel}
                     </span>
                     <input
@@ -1644,7 +1659,7 @@ export function SettingsTab(props: SettingsTabProps) {
                         })
                       }
                       placeholder="https://api.example.com/v1"
-                      class="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-stone-900 placeholder:text-stone-400 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500"
+                      class={FIELD_CLASS}
                     />
                   </label>
                 </Show>
@@ -1652,16 +1667,16 @@ export function SettingsTab(props: SettingsTabProps) {
                 <Show
                   when={activeLlmPreset().id !== 'custom' && !customModelMode()}
                   fallback={
-                    <label class="block space-y-1">
+                    <label class="flex flex-col gap-1.5">
                       <div class="flex items-center justify-between">
-                        <span class="text-[11px] text-stone-600 dark:text-zinc-400">
+                        <span class="text-xs text-stone-600 dark:text-zinc-400">
                           {m().settings.modelLabel}
                         </span>
                         <Show when={activeLlmPreset().id !== 'custom'}>
                           <button
                             type="button"
                             onClick={() => setCustomModelMode(false)}
-                            class="text-[10px] text-amber-700 hover:underline dark:text-amber-300"
+                            class="text-xs text-amber-700 hover:underline dark:text-amber-300"
                           >
                             {m().settings.backToModelList}
                           </button>
@@ -1676,13 +1691,13 @@ export function SettingsTab(props: SettingsTabProps) {
                           })
                         }
                         placeholder={m().settings.enterModelIdPlaceholder}
-                        class="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-stone-900 placeholder:text-stone-400 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500"
+                        class={FIELD_CLASS}
                       />
                     </label>
                   }
                 >
-                  <label class="block space-y-1">
-                    <span class="text-[11px] text-stone-600 dark:text-zinc-400">
+                  <label class="flex flex-col gap-1.5">
+                    <span class="text-xs text-stone-600 dark:text-zinc-400">
                       {m().settings.modelLabel}
                     </span>
                     <select
@@ -1697,7 +1712,7 @@ export function SettingsTab(props: SettingsTabProps) {
                           llm: { ...settings().llm, model: val },
                         });
                       }}
-                      class="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs text-stone-900 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100"
+                      class={FIELD_CLASS}
                     >
                       <For each={llmModelOptions()}>
                         {(item) => <option value={item.id}>{item.label}</option>}
@@ -1710,12 +1725,12 @@ export function SettingsTab(props: SettingsTabProps) {
                 </Show>
 
                 <Show when={activeLlmPreset().needsApiKey}>
-                  <label class="block space-y-1">
+                  <label class="flex flex-col gap-1.5">
                     <div class="flex items-center justify-between">
-                      <span class="text-[11px] text-stone-600 dark:text-zinc-400">
+                      <span class="text-xs text-stone-600 dark:text-zinc-400">
                         {m().settings.apiKeyLabel}
                       </span>
-                      <span class="text-[10px] text-stone-500 dark:text-zinc-500">
+                      <span class="text-xs text-stone-500 dark:text-zinc-400">
                         {m().common.localOnlyKeyHint}
                       </span>
                     </div>
@@ -1728,7 +1743,7 @@ export function SettingsTab(props: SettingsTabProps) {
                         })
                       }
                       placeholder="sk-..."
-                      class="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-stone-900 placeholder:text-stone-400 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500"
+                      class={FIELD_CLASS}
                     />
                   </label>
                 </Show>
@@ -1736,7 +1751,7 @@ export function SettingsTab(props: SettingsTabProps) {
             </Show>
 
             <div class="space-y-1.5">
-              <label class="flex cursor-pointer items-center gap-2 text-[11px] text-stone-700 dark:text-zinc-300">
+              <label class="flex cursor-pointer items-center gap-2 text-xs text-stone-700 dark:text-zinc-300">
                 <input
                   type="checkbox"
                   checked={settings().llm.autoRefine}
@@ -1749,7 +1764,7 @@ export function SettingsTab(props: SettingsTabProps) {
                 />
                 {m().settings.autoRefineCheckbox}
               </label>
-              <label class="flex cursor-pointer items-center gap-2 text-[11px] text-stone-700 dark:text-zinc-300">
+              <label class="flex cursor-pointer items-center gap-2 text-xs text-stone-700 dark:text-zinc-300">
                 <input
                   type="checkbox"
                   checked={settings().llm.rewriteComplexBlocks}
@@ -1767,13 +1782,13 @@ export function SettingsTab(props: SettingsTabProps) {
               </label>
             </div>
 
-            <div class="space-y-2 pt-0.5">
+            <div class="space-y-2 pt-1">
               <div class="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   disabled={testingLlm() || downloadingChromeAi()}
                   onClick={() => void runLlmTest()}
-                  class="inline-flex items-center rounded-lg border border-stone-300 bg-stone-100 px-2.5 py-1 text-[11px] font-medium text-stone-900 hover:bg-stone-200 disabled:opacity-70 dark:border-transparent dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700"
+                  class="inline-flex items-center h-8 rounded-lg border border-stone-300 bg-stone-100 px-3 text-xs font-medium text-stone-900 hover:bg-stone-200 disabled:opacity-70 dark:border-transparent dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700"
                 >
                   <Show when={llmTestLoaderState()}>
                     {(st) => (
@@ -1803,7 +1818,7 @@ export function SettingsTab(props: SettingsTabProps) {
                     type="button"
                     disabled={downloadingChromeAi()}
                     onClick={() => void triggerChromeAiDownload()}
-                    class="rounded-lg bg-amber-500 px-2.5 py-1 text-[11px] font-medium text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
+                    class="h-8 rounded-lg bg-amber-500 px-3 text-xs font-medium text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
                   >
                     {downloadingChromeAi()
                       ? m().settings.downloadingPct(chromeAiDownloadPct())
@@ -1813,9 +1828,9 @@ export function SettingsTab(props: SettingsTabProps) {
               </div>
 
               <Show when={downloadingChromeAi()}>
-                <div class="h-1.5 w-full overflow-hidden rounded-full bg-stone-200 dark:bg-zinc-800">
+                <div class="h-1 w-full overflow-hidden rounded-full bg-stone-200 dark:bg-zinc-800">
                   <div
-                    class="h-full bg-amber-500 transition-[width]"
+                    class="h-full bg-amber-500"
                     style={{ width: `${chromeAiDownloadPct()}%` }}
                   />
                 </div>
@@ -1825,7 +1840,7 @@ export function SettingsTab(props: SettingsTabProps) {
                 {(result) => (
                   <p
                     class={[
-                      'text-[11px] leading-snug',
+                      'text-xs leading-snug',
                       {
                         'text-emerald-700 dark:text-emerald-400': result().ok,
                         'text-red-600 dark:text-red-400': !result().ok,
@@ -1838,14 +1853,14 @@ export function SettingsTab(props: SettingsTabProps) {
               </Show>
 
               <Show when={settings().llm.provider === 'chrome-ai'}>
-                <div class="space-y-1.5 rounded-lg border border-stone-200 bg-stone-100/75 px-2.5 py-2 text-[11px] text-stone-600 dark:border-zinc-800/80 dark:bg-zinc-950/60 dark:text-zinc-400">
+                <div class="space-y-1.5 rounded-lg border border-stone-200 bg-stone-100/75 px-3 py-2 text-xs text-stone-600 dark:border-zinc-800/80 dark:bg-zinc-950/60 dark:text-zinc-400">
                   <p class="leading-snug">{m().settings.geminiNanoNote}</p>
                   <div class="flex items-center justify-between gap-2">
                     <span>{m().settings.geminiNanoManaged}</span>
                     <button
                       type="button"
                       onClick={() => openChromeOnDeviceInternals()}
-                      class="shrink-0 rounded border border-stone-300 bg-white px-2 py-0.5 text-stone-700 hover:border-red-400 hover:text-red-600 dark:border-zinc-700 dark:bg-transparent dark:text-zinc-300 dark:hover:border-red-500/40 dark:hover:text-red-300"
+                      class="h-7 shrink-0 rounded-md border border-stone-300 bg-white px-2 text-stone-700 hover:border-red-400 hover:text-red-600 dark:border-zinc-700 dark:bg-transparent dark:text-zinc-300 dark:hover:border-red-500/40 dark:hover:text-red-300"
                     >
                       {m().settings.manageOrDelete}
                     </button>
@@ -1861,13 +1876,22 @@ export function SettingsTab(props: SettingsTabProps) {
       <section class="rounded-xl border border-stone-200 bg-white/85 dark:border-zinc-800/90 dark:bg-zinc-900/35">
         <button
           type="button"
+          aria-expanded={showAdvanced() ? 'true' : 'false'}
           onClick={() => setShowAdvanced((v) => !v)}
-          class="flex w-full items-center justify-between px-3 py-2.5 text-left text-stone-800 hover:text-stone-950 dark:text-zinc-300 dark:hover:text-white"
+          class="flex h-11 w-full items-center justify-between gap-2 px-3 text-left text-stone-800 hover:text-stone-950 dark:text-zinc-300 dark:hover:text-white"
         >
           <span class="font-medium">{m().settings.advancedDrawerTitle}</span>
-          <span class="text-[11px] text-stone-500 dark:text-zinc-500">
-            {totalCachedBytes() > 0 ? `${formatBytes(totalCachedBytes())} · ` : ''}
-            {showAdvanced() ? m().common.collapse : m().common.expand}
+          <span class="flex items-center gap-1 text-xs text-stone-600 dark:text-zinc-400">
+            {totalCachedBytes() > 0 ? formatBytes(totalCachedBytes()) : ''}
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              viewBox="0 0 24 24"
+              fill="currentColor"
+              class={['h-4 w-4 transition-transform duration-150', showAdvanced() ? 'rotate-180' : '']}
+              aria-hidden="true"
+            >
+              <path d="M11.9999 13.1714L16.9497 8.22168L18.3639 9.63589L11.9999 15.9999L5.63599 9.63589L7.0502 8.22168L11.9999 13.1714Z" />
+            </svg>
           </span>
         </button>
 
@@ -1880,7 +1904,7 @@ export function SettingsTab(props: SettingsTabProps) {
                   type="button"
                   onClick={() => selectRoutingMode('web-speech')}
                   class={[
-                    'rounded-lg border px-2.5 py-1.5 text-[11px] transition',
+                    'h-8 rounded-lg border px-3 text-xs transition',
                     {
                       'border-amber-500/70 bg-amber-50 font-medium text-amber-900 dark:border-amber-500/60 dark:bg-amber-500/15 dark:text-amber-200':
                         settings().routingMode === 'web-speech',
@@ -1896,15 +1920,15 @@ export function SettingsTab(props: SettingsTabProps) {
               <button
                 type="button"
                 onClick={() => resetToRecommended()}
-                class="rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-[11px] text-stone-700 hover:bg-stone-100 dark:border-zinc-700 dark:bg-transparent dark:text-zinc-300 dark:hover:bg-zinc-800"
+                class="h-8 rounded-lg border border-stone-300 bg-white px-3 text-xs text-stone-700 hover:bg-stone-100 dark:border-zinc-700 dark:bg-transparent dark:text-zinc-300 dark:hover:bg-zinc-800"
               >
                 {m().settings.resetDefaults}
               </button>
             </div>
 
             {/* Code block policy */}
-            <label class="block space-y-1">
-              <span class="text-stone-600 dark:text-zinc-400">
+            <label class="flex flex-col gap-1.5">
+              <span class="text-xs text-stone-600 dark:text-zinc-400">
                 {m().settings.codePolicyLabel}
               </span>
               <select
@@ -1914,7 +1938,7 @@ export function SettingsTab(props: SettingsTabProps) {
                     codeBlockPolicy: e.currentTarget.value as CodeBlockPolicy,
                   })
                 }
-                class="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs text-stone-900 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100"
+                class={FIELD_CLASS}
               >
                 <option value="placeholder">{m().settings.codePolicyPlaceholder}</option>
                 <option value="skip">{m().settings.codePolicySkip}</option>
@@ -1932,14 +1956,14 @@ export function SettingsTab(props: SettingsTabProps) {
                   <button
                     type="button"
                     onClick={() => void triggerClearCache('all')}
-                    class="text-[11px] text-red-600 hover:text-red-500 dark:text-red-400 dark:hover:text-red-300"
+                    class="text-xs text-red-600 hover:text-red-500 dark:text-red-400 dark:hover:text-red-300"
                   >
                     {m().settings.deleteAllWithSize(formatBytes(totalCachedBytes()))}
                   </button>
                 </Show>
               </div>
 
-              <div class="flex items-center justify-between text-[11px] text-stone-600 dark:text-zinc-400">
+              <div class="flex items-center justify-between text-xs text-stone-600 dark:text-zinc-400">
                 <span>{m().settings.offlineZhCacheRow(formatBytes(miliStatus().cachedBytes))}</span>
                 <Show when={miliStatus().cachedBytes > 0}>
                   <button
@@ -1952,7 +1976,7 @@ export function SettingsTab(props: SettingsTabProps) {
                 </Show>
               </div>
 
-              <div class="flex items-center justify-between text-[11px] text-stone-600 dark:text-zinc-400">
+              <div class="flex items-center justify-between text-xs text-stone-600 dark:text-zinc-400">
                 <span>
                   {m().settings.offlineBiCacheRow(
                     formatBytes(kokoroStatus().cachedBytes),
@@ -1970,8 +1994,8 @@ export function SettingsTab(props: SettingsTabProps) {
                 </Show>
               </div>
 
-              <label class="block space-y-1 pt-1">
-                <span class="text-[11px] text-stone-600 dark:text-zinc-400">
+              <label class="flex flex-col gap-1.5 pt-1">
+                <span class="text-xs text-stone-600 dark:text-zinc-400">
                   {m().settings.kokoroBackendLabel}
                 </span>
                 <select
@@ -1984,7 +2008,7 @@ export function SettingsTab(props: SettingsTabProps) {
                       })
                       .then(() => refreshModelStatuses());
                   }}
-                  class="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-[11px] text-stone-900 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100"
+                  class={FIELD_CLASS}
                 >
                   <option value="auto">{m().settings.kokoroBackendAuto}</option>
                   <option value="webgpu">{m().settings.kokoroBackendWebgpu}</option>
@@ -1999,7 +2023,7 @@ export function SettingsTab(props: SettingsTabProps) {
                 <span class="font-medium text-stone-800 dark:text-zinc-300">
                   {m().settings.localServiceParamsTitle}
                 </span>
-                <label class="flex cursor-pointer items-center gap-1.5 text-[11px] text-stone-600 dark:text-zinc-400">
+                <label class="flex cursor-pointer items-center gap-1.5 text-xs text-stone-600 dark:text-zinc-400">
                   <input
                     type="checkbox"
                     checked={settings().sidecar.enabled}
@@ -2014,8 +2038,8 @@ export function SettingsTab(props: SettingsTabProps) {
                 </label>
               </div>
 
-              <label class="block space-y-1">
-                <span class="text-[11px] text-stone-600 dark:text-zinc-400">
+              <label class="flex flex-col gap-1.5">
+                <span class="text-xs text-stone-600 dark:text-zinc-400">
                   {m().settings.endpointUrlLabel}
                 </span>
                 <input
@@ -2031,13 +2055,13 @@ export function SettingsTab(props: SettingsTabProps) {
                       ? 'http://127.0.0.1:8000/v1'
                       : 'http://127.0.0.1:8880/v1'
                   }
-                  class="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-stone-900 placeholder:text-stone-400 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500"
+                  class={FIELD_CLASS}
                 />
               </label>
 
               <div class="grid grid-cols-2 gap-2">
-                <label class="block space-y-1">
-                  <span class="text-[11px] text-stone-600 dark:text-zinc-400">
+                <label class="flex flex-col gap-1.5">
+                  <span class="text-xs text-stone-600 dark:text-zinc-400">
                     {m().settings.modelLabel}
                   </span>
                   <input
@@ -2048,11 +2072,11 @@ export function SettingsTab(props: SettingsTabProps) {
                         sidecar: { ...settings().sidecar, model: e.currentTarget.value },
                       })
                     }
-                    class="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-stone-900 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100"
+                    class={FIELD_CLASS}
                   />
                 </label>
-                <label class="block space-y-1">
-                  <span class="text-[11px] text-stone-600 dark:text-zinc-400">
+                <label class="flex flex-col gap-1.5">
+                  <span class="text-xs text-stone-600 dark:text-zinc-400">
                     {m().settings.voiceLabel}
                   </span>
                   <input
@@ -2063,13 +2087,13 @@ export function SettingsTab(props: SettingsTabProps) {
                         sidecar: { ...settings().sidecar, voice: e.currentTarget.value },
                       })
                     }
-                    class="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-stone-900 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100"
+                    class={FIELD_CLASS}
                   />
                 </label>
               </div>
 
-              <label class="block space-y-1">
-                <span class="text-[11px] text-stone-600 dark:text-zinc-400">
+              <label class="flex flex-col gap-1.5">
+                <span class="text-xs text-stone-600 dark:text-zinc-400">
                   {m().settings.apiKeyOptionalLocalLabel}
                 </span>
                 <input
@@ -2080,16 +2104,16 @@ export function SettingsTab(props: SettingsTabProps) {
                       sidecar: { ...settings().sidecar, apiKey: e.currentTarget.value },
                     })
                   }
-                  class="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-stone-900 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100"
+                  class={FIELD_CLASS}
                 />
               </label>
 
-              <div class="flex items-center gap-2 pt-0.5">
+              <div class="flex items-center gap-2 pt-1">
                 <button
                   type="button"
                   disabled={testingSidecar()}
                   onClick={() => probeSidecar()}
-                  class="inline-flex items-center rounded-lg border border-stone-300 bg-stone-100 px-2.5 py-1 text-[11px] font-medium text-stone-900 hover:bg-stone-200 disabled:opacity-70 dark:border-transparent dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700"
+                  class="inline-flex items-center h-8 rounded-lg border border-stone-300 bg-stone-100 px-3 text-xs font-medium text-stone-900 hover:bg-stone-200 disabled:opacity-70 dark:border-transparent dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700"
                 >
                   <Show when={sidecarTestLoaderState()}>
                     {(st) => (
@@ -2111,7 +2135,7 @@ export function SettingsTab(props: SettingsTabProps) {
                   {(result) => (
                     <span
                       class={[
-                        'truncate text-[11px]',
+                        'truncate text-xs',
                         {
                           'text-emerald-700 dark:text-emerald-400': result().ok,
                           'text-red-600 dark:text-red-400': !result().ok,

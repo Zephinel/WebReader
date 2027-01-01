@@ -37,9 +37,9 @@ function ensureHighlightStyles(): void {
       background-color: rgba(245, 158, 11, 0.08);
     }
     [${BLOCK_ATTR}].webreader-active {
-      background-color: rgba(245, 158, 11, 0.16) !important;
-      box-shadow: -3px 0 0 0 #f59e0b;
-      border-radius: 4px;
+      background-color: rgba(245, 158, 11, 0.2) !important;
+      box-shadow: 0 0 0 6px rgba(245, 158, 11, 0.2) !important;
+      border-radius: 2px;
     }
   `;
   document.head.appendChild(style);

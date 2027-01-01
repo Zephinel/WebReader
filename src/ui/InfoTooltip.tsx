@@ -95,7 +95,7 @@ export function InfoTooltip(props: InfoTooltipProps) {
             show();
           }
         }}
-        class="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-stone-400 transition hover:bg-stone-200/80 hover:text-stone-700 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-500 dark:text-zinc-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+        class="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-stone-500 transition hover:bg-stone-200/80 hover:text-stone-700 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-500 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
       >
         <svg
           xmlns="http://www.w3.org/2000/svg"
@@ -123,24 +123,24 @@ export function InfoTooltip(props: InfoTooltipProps) {
           class="wr-tooltip-enter fixed z-[90] rounded-xl border border-stone-200/95 bg-white/98 p-3 text-left shadow-[0_12px_32px_rgba(28,25,23,0.16)] backdrop-blur-md dark:border-zinc-700/90 dark:bg-zinc-900/98 dark:shadow-[0_14px_36px_rgba(0,0,0,0.55)]"
         >
           <div class="flex items-start justify-between gap-2">
-            <span class="text-[11px] font-semibold leading-snug text-stone-900 dark:text-zinc-100">
+            <span class="text-xs font-semibold leading-snug text-stone-900 dark:text-zinc-100">
               {props.info.title}
             </span>
             <Show when={props.info.tag}>
-              <span class="shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-medium text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">
+              <span class="shrink-0 rounded bg-stone-200/75 px-1.5 text-xs text-stone-700 dark:bg-zinc-800 dark:text-zinc-300">
                 {props.info.tag}
               </span>
             </Show>
           </div>
-          <p class="mt-1 text-[11px] leading-relaxed text-stone-600 dark:text-zinc-300">
+          <p class="mt-1 text-xs leading-relaxed text-stone-600 dark:text-zinc-300">
             {props.info.summary}
           </p>
           <Show when={props.info.highlights.length > 0}>
-            <ul class="mt-2 space-y-1 border-t border-stone-100 pt-2 text-[10px] leading-snug text-stone-600 dark:border-zinc-800 dark:text-zinc-400">
+            <ul class="mt-2 space-y-1 border-t border-stone-100 pt-2 text-xs leading-snug text-stone-600 dark:border-zinc-800 dark:text-zinc-400">
               <For each={props.info.highlights}>
                 {(item) => (
                   <li class="flex items-start gap-1.5">
-                    <span class="mt-1 h-1 w-1 shrink-0 rounded-full bg-amber-500 dark:bg-amber-400" />
+                    <span class="mt-1 h-1 w-1 shrink-0 rounded-full bg-stone-400 dark:bg-zinc-500" />
                     <span>{item}</span>
                   </li>
                 )}

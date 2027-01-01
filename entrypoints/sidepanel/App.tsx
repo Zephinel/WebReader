@@ -542,7 +542,7 @@ export function App() {
   return (
     <div class="relative flex h-screen flex-col bg-stone-50 text-stone-900 dark:bg-zinc-950 dark:text-zinc-100">
       <header class="flex items-center justify-between border-b border-stone-200 bg-stone-50/95 px-4 py-3 dark:border-zinc-800 dark:bg-zinc-950">
-        <div class="flex min-w-0 flex-1 items-center gap-2.5 pr-2">
+        <div class="flex min-w-0 flex-1 items-center gap-3 pr-2">
           <img
             src={getExtensionIconSrc(resolvedTheme(), 128)}
             alt=""
@@ -553,13 +553,13 @@ export function App() {
             class="h-9 w-9 shrink-0 select-none"
           />
           <div class="min-w-0 flex-1">
-            <h1 class="text-sm font-semibold leading-tight tracking-tight text-stone-950 dark:text-white">
+            <h1 class="text-sm font-semibold leading-tight text-stone-950 dark:text-white">
               WebReader
             </h1>
             <div
               role="status"
               aria-live="polite"
-              class="mt-0.5 flex items-center gap-1.5 text-[11px] text-stone-500 dark:text-zinc-400"
+              class="mt-0.5 flex items-center gap-1.5 text-xs text-stone-500 dark:text-zinc-400"
             >
               <span
                 class={[
@@ -574,6 +574,7 @@ export function App() {
                 ]}
               />
               <span
+                title={activeEngineLabel()}
                 class={[
                   'truncate',
                   snapshot().status === 'error' ? 'text-red-600 dark:text-red-400' : '',
@@ -583,7 +584,7 @@ export function App() {
                 {activeEngineLabel()}
               </span>
               <Show when={(isBusy() || isRefining()) && stepElapsedSec() >= 0.5}>
-                <span class="shrink-0 tabular-nums text-stone-400 dark:text-zinc-500">
+                <span class="shrink-0 tabular-nums text-stone-500 dark:text-zinc-400">
                   {stepElapsedSec().toFixed(1)}s
                 </span>
               </Show>
@@ -601,52 +602,25 @@ export function App() {
               resolvedTheme() === 'dark' ? m().header.switchToLight : m().header.switchToDark
             }
             onClick={() => toggleQuickTheme()}
-            class="flex h-7 w-7 items-center justify-center rounded-lg border border-stone-200 bg-white text-stone-600 shadow-2xs transition hover:border-stone-300 hover:text-stone-950 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 dark:shadow-none dark:hover:border-zinc-700 dark:hover:text-zinc-100"
+            class="flex h-8 w-8 items-center justify-center rounded-lg border border-stone-200 bg-white text-stone-600 transition hover:border-stone-300 hover:text-stone-950 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:border-zinc-700 dark:hover:text-zinc-100"
           >
-            <Show
-              when={resolvedTheme() === 'dark'}
-              fallback={
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  class="h-3.5 w-3.5"
-                >
-                  <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
-                </svg>
-              }
-            >
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                class="h-3.5 w-3.5"
-              >
-                <circle cx="12" cy="12" r="4" />
-                <path d="M12 2v2" />
-                <path d="M12 20v2" />
-                <path d="m4.93 4.93 1.41 1.41" />
-                <path d="m17.66 17.66 1.41 1.41" />
-                <path d="M2 12h2" />
-                <path d="M20 12h2" />
-                <path d="m6.34 17.66-1.41 1.41" />
-                <path d="m19.07 4.93-1.41 1.41" />
+            <Show when={resolvedTheme() === 'dark'} fallback={
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="h-4 w-4" aria-hidden="true">
+                <path d="M10 7C10 10.866 13.134 14 17 14C18.9584 14 20.729 13.1957 21.9995 11.8995C22 11.933 22 11.9665 22 12C22 17.5228 17.5228 22 12 22C6.47715 22 2 17.5228 2 12C2 6.47715 6.47715 2 12 2C12.0335 2 12.067 2 12.1005 2.00049C10.8043 3.27098 10 5.04157 10 7ZM4 12C4 16.4183 7.58172 20 12 20C15.0583 20 17.7158 18.2839 19.062 15.7621C18.3945 15.9187 17.7035 16 17 16C12.0294 16 8 11.9706 8 7C8 6.29648 8.08133 5.60547 8.2379 4.938C5.71611 6.28423 4 8.9417 4 12Z" />
+              </svg>
+            }>
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="h-4 w-4" aria-hidden="true">
+                <path d="M12 18C8.68629 18 6 15.3137 6 12C6 8.68629 8.68629 6 12 6C15.3137 6 18 8.68629 18 12C18 15.3137 15.3137 18 12 18ZM12 16C14.2091 16 16 14.2091 16 12C16 9.79086 14.2091 8 12 8C9.79086 8 8 9.79086 8 12C8 14.2091 9.79086 16 12 16ZM11 1H13V4H11V1ZM11 20H13V23H11V20ZM3.51472 4.92893L4.92893 3.51472L7.05025 5.63604L5.63604 7.05025L3.51472 4.92893ZM16.9497 18.364L18.364 16.9497L20.4853 19.0711L19.0711 20.4853L16.9497 18.364ZM19.0711 3.51472L20.4853 4.92893L18.364 7.05025L16.9497 5.63604L19.0711 3.51472ZM5.63604 16.9497L7.05025 18.364L4.92893 20.4853L3.51472 19.0711L5.63604 16.9497ZM23 11V13H20V11H23ZM4 11V13H1V11H4Z" />
               </svg>
             </Show>
           </button>
 
-          <div class="flex rounded-lg bg-stone-200/75 p-0.5 text-xs dark:bg-zinc-900">
+          <div class="flex rounded-lg bg-stone-200/75 p-0.5 text-[13px] dark:bg-zinc-900">
             <button
               type="button"
               onClick={() => setTab('reader')}
               class={[
-                'rounded-md px-2.5 py-1 transition',
+                'h-7 rounded-md px-3 transition',
                 {
                   'bg-white font-medium text-stone-950 shadow-2xs dark:bg-zinc-800 dark:text-white dark:shadow-none':
                     tab() === 'reader',
@@ -663,7 +637,7 @@ export function App() {
               onFocus={() => void loadSettingsTabComponent()}
               onClick={() => openSettingsTab()}
               class={[
-                'rounded-md px-2.5 py-1 transition',
+                'h-7 rounded-md px-3 transition',
                 {
                   'bg-white font-medium text-stone-950 shadow-2xs dark:bg-zinc-800 dark:text-white dark:shadow-none':
                     tab() === 'settings',
@@ -691,7 +665,7 @@ export function App() {
       </div>
 
       <Show when={tab() === 'reader'}>
-        <div class="flex flex-wrap items-center gap-1.5 border-b border-stone-200/90 bg-stone-50 px-4 py-2.5 dark:border-zinc-800/80 dark:bg-zinc-950">
+        <div class="flex flex-wrap items-center gap-1.5 border-b border-stone-200/90 bg-stone-50 px-4 py-2 dark:border-zinc-800/80 dark:bg-zinc-950">
           <div class="inline-flex items-center gap-1.5">
             <button
               type="button"
@@ -705,7 +679,7 @@ export function App() {
                   chrome.runtime.sendMessage({ type: 'START_READING' } satisfies RuntimeMessage).catch(() => {});
                 }
               }}
-              class="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition hover:bg-amber-400"
+              class="inline-flex h-8 items-center gap-1.5 rounded-lg bg-amber-500 px-3 text-[13px] font-medium text-zinc-950 transition hover:bg-amber-400"
             >
               <span aria-hidden="true" class="relative inline-flex h-4 w-4 shrink-0 items-center justify-center">
                 <Show
@@ -735,7 +709,13 @@ export function App() {
                   )}
                 </Show>
               </span>
-              <span>{isPlaying() ? m().reader.pause : m().reader.startReading}</span>
+              <span>
+                {isPlaying()
+                  ? m().reader.pause
+                  : snapshot().status === 'paused'
+                    ? m().reader.resume
+                    : m().reader.startReading}
+              </span>
             </button>
 
             <Show when={isActivelySpeaking() || snapshot().status === 'paused' || isBusy() || isRefining()}>
@@ -746,38 +726,40 @@ export function App() {
                 onClick={() =>
                   chrome.runtime.sendMessage({ type: 'STOP_READING' } satisfies RuntimeMessage).catch(() => {})
                 }
-                class="flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-lg border border-stone-200 bg-white text-stone-600 transition hover:bg-stone-100 hover:text-stone-950 dark:border-zinc-800 dark:bg-transparent dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
+                class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-stone-200 bg-white text-stone-600 transition hover:bg-stone-100 hover:text-stone-950 dark:border-zinc-800 dark:bg-transparent dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
               >
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="h-3.5 w-3.5" aria-hidden="true">
                   <path d="M6 5H18C18.5523 5 19 5.44772 19 6V18C19 18.5523 18.5523 19 18 19H6C5.44772 19 5 18.5523 5 18V6C5 5.44772 5.44772 5 6 5Z" />
                 </svg>
               </button>
             </Show>
-
-            <Show when={isActivelySpeaking()}>
-              <AudioWaveform
-                active={true}
-                rate={settings().playbackRate}
-                size="sm"
-              />
-            </Show>
           </div>
 
-          <button
-            type="button"
-            onClick={() => chrome.runtime.sendMessage({ type: 'STEP_PARAGRAPH', delta: -1 } satisfies RuntimeMessage).catch(() => {})}
-            class="rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs text-stone-700 hover:bg-stone-100 dark:border-zinc-800 dark:bg-transparent dark:text-zinc-300 dark:hover:bg-zinc-900"
-          >
-            {m().reader.prevParagraph}
-          </button>
+          <Show when={currentDoc()}>
+            <button
+              type="button"
+              title={m().floating.prevParagraph}
+              aria-label={m().floating.prevParagraph}
+              onClick={() => chrome.runtime.sendMessage({ type: 'STEP_PARAGRAPH', delta: -1 } satisfies RuntimeMessage).catch(() => {})}
+              class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-stone-200 bg-white text-stone-600 transition hover:bg-stone-100 hover:text-stone-950 dark:border-zinc-800 dark:bg-transparent dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="h-4 w-4" aria-hidden="true">
+                <path d="M10.8284 12.0007L15.7782 16.9504L14.364 18.3646L8 12.0007L14.364 5.63672L15.7782 7.05093L10.8284 12.0007Z" />
+              </svg>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => chrome.runtime.sendMessage({ type: 'STEP_PARAGRAPH', delta: 1 } satisfies RuntimeMessage).catch(() => {})}
-            class="rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs text-stone-700 hover:bg-stone-100 dark:border-zinc-800 dark:bg-transparent dark:text-zinc-300 dark:hover:bg-zinc-900"
-          >
-            {m().reader.nextParagraph}
-          </button>
+            <button
+              type="button"
+              title={m().floating.nextParagraph}
+              aria-label={m().floating.nextParagraph}
+              onClick={() => chrome.runtime.sendMessage({ type: 'STEP_PARAGRAPH', delta: 1 } satisfies RuntimeMessage).catch(() => {})}
+              class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-stone-200 bg-white text-stone-600 transition hover:bg-stone-100 hover:text-stone-950 dark:border-zinc-800 dark:bg-transparent dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="h-4 w-4" aria-hidden="true">
+                <path d="M13.1717 12.0007L8.22192 7.05093L9.63614 5.63672L16.0001 12.0007L9.63614 18.3646L8.22192 16.9504L13.1717 12.0007Z" />
+              </svg>
+            </button>
+          </Show>
 
           <div class="ml-auto flex items-center gap-1.5">
             <Show when={currentDoc()}>
@@ -787,19 +769,10 @@ export function App() {
                 onClick={() => void triggerAiRefine()}
                 title={m().reader.aiFilterTitle}
                 class={[
-                  'inline-flex items-center rounded-lg border px-2 py-1.5 text-xs font-medium transition-[background-color,border-color,color] duration-300 disabled:cursor-wait',
-                  {
-                    'border-amber-500/60 bg-amber-50 text-amber-900 dark:border-amber-500/45 dark:bg-zinc-900 dark:text-amber-200':
-                      isRefining(),
-                    'border-emerald-500/50 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:bg-emerald-500/12 dark:text-emerald-200 dark:hover:bg-emerald-500/20':
-                      !isRefining() && snapshot().refinementStatus === 'done',
-                    'border-red-500/45 bg-red-50 text-red-700 hover:bg-red-100 dark:bg-red-950/40 dark:text-red-300':
-                      !isRefining() && snapshot().refinementStatus === 'error',
-                    'border-amber-500/45 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200 dark:hover:bg-amber-500/20':
-                      !isRefining() &&
-                      snapshot().refinementStatus !== 'done' &&
-                      snapshot().refinementStatus !== 'error',
-                  },
+                  'inline-flex h-8 items-center rounded-lg border px-3 text-[13px] transition-colors duration-150 disabled:cursor-wait',
+                  !isRefining() && snapshot().refinementStatus === 'error'
+                    ? 'border-red-500/45 bg-red-50 text-red-700 hover:bg-red-100 dark:bg-red-950/40 dark:text-red-300'
+                    : 'border-stone-200 bg-white text-stone-700 hover:bg-stone-100 hover:text-stone-950 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-100',
                 ]}
               >
                 <span
@@ -814,7 +787,7 @@ export function App() {
                       <AgentLoader
                         state={st()}
                         size={16}
-                        surface="ai-button"
+                        surface="card"
                         theme={resolvedTheme()}
                         alignText
                       />
@@ -829,53 +802,52 @@ export function App() {
                 <button
                   type="button"
                   title={m().reader.restoreTitle}
+                  aria-label={m().reader.restoreTitle}
                   onClick={() =>
                     chrome.runtime
                       .sendMessage({ type: 'CLEAR_REFINEMENT' } satisfies RuntimeMessage)
                       .catch(() => {})
                   }
-                  class="rounded-lg border border-stone-200 bg-white px-2 py-1.5 text-xs text-stone-600 hover:bg-stone-100 hover:text-stone-900 dark:border-zinc-800 dark:bg-transparent dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-200"
+                  class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-stone-200 bg-white text-stone-600 transition hover:bg-stone-100 hover:text-stone-950 dark:border-zinc-800 dark:bg-transparent dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
                 >
-                  {m().reader.restore}
+                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="h-4 w-4" aria-hidden="true">
+                    <path d="M5.82843 6.99955L8.36396 9.53509L6.94975 10.9493L2 5.99955L6.94975 1.0498L8.36396 2.46402L5.82843 4.99955H13C17.4183 4.99955 21 8.58127 21 12.9996C21 17.4178 17.4183 20.9996 13 20.9996H4V18.9996H13C16.3137 18.9996 19 16.3133 19 12.9996C19 9.68584 16.3137 6.99955 13 6.99955H5.82843Z" />
+                  </svg>
                 </button>
               </Show>
+              <button
+                type="button"
+                title={m().reader.reExtract}
+                aria-label={m().reader.reExtract}
+                onClick={() => chrome.runtime.sendMessage({ type: 'START_READING' } satisfies RuntimeMessage).catch(() => {})}
+                class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-stone-200 bg-white text-stone-600 transition hover:bg-stone-100 hover:text-stone-950 dark:border-zinc-800 dark:bg-transparent dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="h-4 w-4" aria-hidden="true">
+                  <path d="M5.46257 4.43262C7.21556 2.91688 9.5007 2 12 2C17.5228 2 22 6.47715 22 12C22 14.1361 21.3302 16.1158 20.1892 17.7406L17 12H20C20 7.58172 16.4183 4 12 4C9.84982 4 7.89777 4.84827 6.46023 6.22842L5.46257 4.43262ZM18.5374 19.5674C16.7844 21.0831 14.4993 22 12 22C6.47715 22 2 17.5228 2 12C2 9.86386 2.66979 7.88416 3.8108 6.25944L7 12H4C4 16.4183 7.58172 20 12 20C14.1502 20 16.1022 19.1517 17.5398 17.7716L18.5374 19.5674Z" />
+                </svg>
+              </button>
             </Show>
-
-            <button
-              type="button"
-              onClick={() => chrome.runtime.sendMessage({ type: 'START_READING' } satisfies RuntimeMessage).catch(() => {})}
-              class="rounded-lg border border-stone-200 bg-white px-2 py-1.5 text-xs text-stone-600 hover:bg-stone-100 hover:text-stone-900 dark:border-zinc-800 dark:bg-transparent dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-200"
-            >
-              {m().reader.reExtract}
-            </button>
           </div>
         </div>
 
-        <main class="flex-1 space-y-2 overflow-y-auto px-4 py-3">
+        <main class="flex-1 space-y-1 overflow-y-auto px-4 py-4">
           <Show
             when={currentDoc()}
             fallback={
-              <div class="rounded-xl border border-dashed border-stone-300 bg-white/70 p-6 text-center text-xs text-stone-500 dark:border-zinc-800 dark:bg-transparent dark:text-zinc-400">
-                <p class="mb-3">{m().reader.emptyPrompt}</p>
-                <button
-                  type="button"
-                  onClick={() => chrome.runtime.sendMessage({ type: 'START_READING' } satisfies RuntimeMessage).catch(() => {})}
-                  class="rounded-lg bg-amber-500 px-3 py-1.5 font-medium text-zinc-950 hover:bg-amber-400"
-                >
-                  {m().reader.extractAndRead}
-                </button>
-              </div>
+              <p class="px-3 py-8 text-center text-[13px] text-stone-600 dark:text-zinc-400">
+                {m().reader.emptyPrompt}
+              </p>
             }
           >
             {(doc) => (
               <>
-                <div class="flex items-start justify-between gap-2 pb-1">
+                <div class="flex items-start justify-between gap-2 px-3 pb-3">
                   <div class="min-w-0">
                     <h2 class="text-sm font-semibold text-stone-950 dark:text-white">
                       {doc().title}
                     </h2>
                     <Show when={doc().byline}>
-                      <p class="mt-0.5 text-[11px] text-stone-500 dark:text-zinc-400">
+                      <p class="mt-0.5 text-xs text-stone-500 dark:text-zinc-400">
                         {doc().byline}
                       </p>
                     </Show>
@@ -885,9 +857,9 @@ export function App() {
                       type="button"
                       onClick={() => setHideSkipped((v) => !v)}
                       class={[
-                        'shrink-0 rounded-md border px-2 py-0.5 text-[10px] transition',
+                        'h-6 shrink-0 rounded-md border px-2 text-xs transition',
                         {
-                          'border-amber-500/60 bg-amber-50 text-amber-800 dark:border-amber-500/50 dark:bg-amber-500/15 dark:text-amber-200':
+                          'border-stone-300 bg-stone-200/75 text-stone-900 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100':
                             hideSkipped(),
                           'border-stone-200 bg-white text-stone-600 hover:text-stone-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200':
                             !hideSkipped(),
@@ -918,14 +890,10 @@ export function App() {
                           contain: 'layout style',
                         }}
                         class={[
-                          'group flex items-start gap-2 rounded-xl border p-2.5 text-xs leading-relaxed',
-                          {
-                            'border-amber-500/80 bg-amber-50/90 text-stone-950 shadow-2xs dark:border-amber-500/70 dark:bg-amber-500/12 dark:text-white dark:shadow-none':
-                              isActive(),
-                            'border-stone-200/90 bg-white text-stone-700 hover:border-stone-300 dark:border-zinc-800/80 dark:bg-zinc-900/60 dark:text-zinc-300 dark:hover:border-zinc-700':
-                              !isActive(),
-                            'opacity-45 line-through': isSkipped(),
-                          },
+                          'flex items-start gap-2 rounded-lg px-3 py-2 text-[13px] leading-relaxed',
+                          isActive()
+                            ? 'bg-amber-500/20 text-stone-950 dark:text-white'
+                            : 'text-stone-700 hover:bg-stone-200/50 dark:text-zinc-300 dark:hover:bg-zinc-900',
                         ]}
                       >
                         <button
@@ -938,28 +906,30 @@ export function App() {
                           class="flex-1 text-left"
                         >
                           <Show when={block.isCode}>
-                            <span class="mr-1.5 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:bg-zinc-800 dark:text-amber-300">
+                            <span class="mr-1.5 inline-block rounded bg-stone-200/75 px-1.5 text-xs text-stone-700 dark:bg-zinc-800 dark:text-zinc-300">
                               {m().reader.badgeCode}
                             </span>
                           </Show>
                           <Show when={block.isTable}>
-                            <span class="mr-1.5 rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium text-sky-800 dark:bg-zinc-800 dark:text-sky-300">
+                            <span class="mr-1.5 inline-block rounded bg-stone-200/75 px-1.5 text-xs text-stone-700 dark:bg-zinc-800 dark:text-zinc-300">
                               {m().reader.badgeTable}
                             </span>
                           </Show>
                           <Show when={refinement()?.action === 'skip'}>
-                            <span class="mr-1.5 inline-block rounded bg-amber-500/18 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 no-underline dark:bg-amber-500/20 dark:text-amber-300">
+                            <span class="mr-1.5 inline-block rounded bg-stone-200/75 px-1.5 text-xs text-stone-700 dark:bg-zinc-800 dark:text-zinc-300">
                               {m().reader.badgeAiSkipped(refinement()?.reason)}
                             </span>
                           </Show>
                           <Show when={refinement()?.action === 'rewrite'}>
-                            <span class="mr-1.5 inline-block rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300">
+                            <span class="mr-1.5 inline-block rounded bg-stone-200/75 px-1.5 text-xs text-stone-700 dark:bg-zinc-800 dark:text-zinc-300">
                               {m().reader.badgeAiSummary}
                             </span>
                           </Show>
-                          {displayText}
+                          <span class={isSkipped() ? 'text-stone-500 line-through dark:text-zinc-400' : ''}>
+                            {displayText}
+                          </span>
                           <Show when={refinement()?.action === 'rewrite' && refinement()?.spokenText}>
-                            <p class="mt-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-2 py-1 text-[11px] text-emerald-900 dark:border-emerald-500/25 dark:bg-emerald-950/40 dark:text-emerald-200">
+                            <p class="mt-1 text-xs text-stone-600 dark:text-zinc-400">
                               {m().reader.spokenPrefix(refinement()?.spokenText ?? '')}
                             </p>
                           </Show>
@@ -985,7 +955,7 @@ export function App() {
                                 .sendMessage({ type: 'TOGGLE_SKIP_BLOCK', blockId: block.id } satisfies RuntimeMessage)
                                 .catch(() => {})
                             }
-                            class="shrink-0 rounded px-1.5 py-0.5 text-[10px] text-stone-400 hover:bg-stone-100 hover:text-stone-700 dark:text-zinc-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+                            class="-mr-1.5 h-5 shrink-0 rounded px-1.5 text-xs text-stone-600 hover:bg-stone-200/75 hover:text-stone-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
                           >
                             {isSkipped()
                               ? m().reader.restoreBlock
@@ -1002,14 +972,14 @@ export function App() {
                     <button
                       type="button"
                       onClick={() => setVisibleBlockLimit((n) => n + VISIBLE_BLOCKS_STEP)}
-                      class="rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-[11px] text-stone-700 hover:border-stone-300 hover:text-stone-950 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-zinc-700 dark:hover:text-white"
+                      class="h-8 rounded-lg border border-stone-200 bg-white px-3 text-xs text-stone-700 hover:border-stone-300 hover:text-stone-950 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-zinc-700 dark:hover:text-white"
                     >
                       {m().reader.loadMore(remainingBlockCount())}
                     </button>
                     <button
                       type="button"
                       onClick={() => setVisibleBlockLimit(filteredBlocks().length)}
-                      class="rounded-lg border border-stone-200/80 bg-white/70 px-2.5 py-1.5 text-[11px] text-stone-600 hover:text-stone-900 dark:border-zinc-800/70 dark:bg-transparent dark:text-zinc-400 dark:hover:text-zinc-200"
+                      class="h-8 rounded-lg border border-stone-200/80 bg-white/70 px-3 text-xs text-stone-600 hover:text-stone-900 dark:border-zinc-800/70 dark:bg-transparent dark:text-zinc-400 dark:hover:text-zinc-200"
                     >
                       {m().reader.expandAll}
                     </button>

@@ -13,7 +13,7 @@ const VOICE_MODE_INFO: Record<TtsRoutingMode, BilingualModelInfo> = {
       tag: '默认推荐',
       summary: '按语种与本机环境自动挑选最佳语音引擎，兼顾速度、音质与隐私。',
       highlights: [
-        '本机加速在线时优先使用，零停顿零费用',
+        '本机加速在线时优先使用，不产生费用',
         '中文优先离线 mili-tts，英文及混排优先离线 Kokoro',
         '未下载离线模型时自动以系统语音即时兜底',
         '永不自动调用云端 TTS，避免意外外发文本或产生费用',
@@ -35,7 +35,7 @@ const VOICE_MODE_INFO: Record<TtsRoutingMode, BilingualModelInfo> = {
     zh: {
       title: '离线中文 · mili-tts',
       tag: '~7 MB · 纯离线',
-      summary: '超轻量浏览器内置中文语音引擎（WASM + GGUF），下载一次即可离线秒开。',
+      summary: '在浏览器内运行的中文语音引擎（WASM + GGUF），下载一次即可离线使用。',
       highlights: [
         '体积仅约 7 MB，首次加载快、CPU 占用低',
         '中文咬字自然流畅，音质明显优于系统语音',
@@ -46,7 +46,7 @@ const VOICE_MODE_INFO: Record<TtsRoutingMode, BilingualModelInfo> = {
     en: {
       title: 'Offline Chinese · mili-tts',
       tag: '~7 MB · Offline',
-      summary: 'Ultra-lightweight in-browser Mandarin engine (WASM + GGUF) cached locally for instant playback.',
+      summary: 'Mandarin engine that runs in the browser (WASM + GGUF). Download once, then use it offline.',
       highlights: [
         'Tiny ~7 MB download with fast startup and low CPU overhead',
         'Clear, natural Mandarin speech that outperforms System Voice',
@@ -81,17 +81,17 @@ const VOICE_MODE_INFO: Record<TtsRoutingMode, BilingualModelInfo> = {
     zh: {
       title: '本机加速服务',
       tag: '本机 · 零费用',
-      summary: '连接运行在自己电脑上的本地开源语音服务，获得接近播音级的流畅朗读体验。',
+      summary: '连接运行在自己电脑上的本地开源语音服务。',
       highlights: [
         'macOS 支持 Apple Silicon mlx-audio（Kokoro-82M / Qwen3-TTS）',
         'Windows / Linux 支持 Kokoro-FastAPI (CUDA/CPU) 与 CUDA Qwen3-TTS',
-        '长文预取几乎零停顿，文本完全不离开本机',
+        '朗读时提前合成后文，文本不离开本机',
       ],
     },
     en: {
       title: 'Local Acceleration Server',
       tag: 'Local · Free',
-      summary: 'Connects to a local open-weight speech server on your computer for studio-grade, zero-pause playback.',
+      summary: 'Connects to a local open-weight speech server on your computer.',
       highlights: [
         'macOS: Apple Silicon mlx-audio (Kokoro-82M and Qwen3-TTS)',
         'Windows / Linux: Kokoro-FastAPI (CUDA/CPU) and CUDA Qwen3-TTS',
@@ -155,8 +155,8 @@ const LOCAL_PRESET_INFO: Record<LocalPresetInfoKey, BilingualModelInfo> = {
   'mac-kokoro': {
     zh: {
       title: 'Kokoro-82M (macOS MLX)',
-      tag: '推荐 · 极速',
-      summary: '在 Apple Silicon (M1+) 上可达 4–5 倍实时速度，长文连续朗读毫无停顿。',
+      tag: '推荐 · 快速',
+      summary: '在 Apple Silicon (M1+) 上可达 4–5 倍实时速度。',
       highlights: [
         '内存占用小，适合日常高频阅读与后台长时间播放',
         '纯英文句子自动切换 af_heart 美式女声，中英混排自然',
@@ -166,7 +166,7 @@ const LOCAL_PRESET_INFO: Record<LocalPresetInfoKey, BilingualModelInfo> = {
     en: {
       title: 'Kokoro-82M (macOS MLX)',
       tag: 'Recommended · Fast',
-      summary: 'Runs at 4–5× realtime on Apple Silicon (M1+) for effortless, zero-pause long-form listening.',
+      summary: 'Runs at 4–5× realtime on Apple Silicon (M1+).',
       highlights: [
         'Low memory footprint, ideal for all-day reading on MacBooks',
         'Auto-switches to af_heart on English sentences for smooth bilingual flow',
