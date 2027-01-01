@@ -1,6 +1,8 @@
 import type {
+  CloudTtsConfig,
   CloudTtsPresetId,
   CloudTtsProtocol,
+  LlmConfig,
   LlmPresetId,
   LlmProviderId,
   MiliVoiceId,
@@ -332,6 +334,19 @@ export function resolveCloudTtsPreset(config?: {
   return byUrl ?? CLOUD_TTS_PRESETS[0]!;
 }
 
+/** Applies a Cloud TTS preset. Clears the API key when the provider changes (D-15). */
+export function applyCloudTtsPreset(prev: CloudTtsConfig, preset: CloudTtsPreset): CloudTtsConfig {
+  return {
+    ...prev,
+    presetId: preset.id,
+    protocol: preset.protocol,
+    baseUrl: preset.id === 'custom' ? prev.baseUrl : preset.baseUrl,
+    model: preset.defaultModel || prev.model,
+    voice: preset.id === 'custom' ? prev.voice : preset.defaultVoice,
+    apiKey: resolveCloudTtsPreset(prev).id === preset.id ? prev.apiKey : '',
+  };
+}
+
 export interface LlmProviderPreset {
   id: LlmPresetId;
   label: string;
@@ -586,6 +601,18 @@ export function resolveLlmPreset(config?: {
     return LLM_PROVIDER_PRESETS.find((p) => p.id === 'ollama')!;
   }
   return LLM_PROVIDER_PRESETS.find((p) => p.id === 'custom')!;
+}
+
+/** Applies an LLM preset. Clears the API key when the provider changes (D-15). */
+export function applyLlmPreset(prev: LlmConfig, preset: LlmProviderPreset): LlmConfig {
+  return {
+    ...prev,
+    presetId: preset.id,
+    provider: preset.provider,
+    baseUrl: preset.id === 'custom' ? prev.baseUrl : preset.baseUrl,
+    model: preset.defaultModel || prev.model,
+    apiKey: preset.needsApiKey && resolveLlmPreset(prev).id === preset.id ? prev.apiKey : '',
+  };
 }
 
 export function formatBytes(bytes: number): string {

@@ -46,7 +46,10 @@ export interface TtsProvider {
   speakDirect?(chunk: SpeechChunk, opts: SynthesizeOptions): Promise<DirectSpeechResult>;
   /** Optional lifecycle hooks for downloadable on-device models (Phase 2). */
   getModelStatus?(): Promise<LocalModelStatus>;
-  downloadModel?(onStatus?: (status: LocalModelStatus) => void): Promise<LocalModelStatus>;
+  downloadModel?(
+    onStatus?: (status: LocalModelStatus) => void,
+    locale?: UiLocale,
+  ): Promise<LocalModelStatus>;
   clearModelCache?(): Promise<LocalModelStatus>;
   pause?(): void;
   resume?(): void;

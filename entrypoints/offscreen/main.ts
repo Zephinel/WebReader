@@ -58,7 +58,10 @@ const kokoroProvider = new WorkerLocalTtsProvider(
 const webSpeechProvider = new WebSpeechProvider();
 
 async function runModelDownload(modelId: LocalModelId): Promise<LocalModelStatusMap> {
-  const statuses = await workerClient.download(modelId);
+  const statuses = await workerClient.download(
+    modelId,
+    resolveUiLocale(currentSettings.language),
+  );
   broadcastModelStatuses(statuses);
   return statuses;
 }

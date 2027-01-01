@@ -4,6 +4,7 @@ import type {
   LocalModelsConfig,
   MiliVoiceId,
   SpeechChunk,
+  UiLocale,
 } from '../shared/types';
 import {
   createDefaultModelStore,
@@ -167,7 +168,10 @@ export class MiliTtsProvider implements TtsProvider {
     return { ...this.currentStatus };
   }
 
-  async downloadModel(onStatus?: (status: LocalModelStatus) => void): Promise<LocalModelStatus> {
+  async downloadModel(
+    onStatus?: (status: LocalModelStatus) => void,
+    locale: UiLocale = 'zh',
+  ): Promise<LocalModelStatus> {
     if (this.downloadPromise) {
       return this.downloadPromise;
     }
@@ -189,6 +193,7 @@ export class MiliTtsProvider implements TtsProvider {
           fetchAndCacheBinary(this.store, YOMI_KEY, YOMI_URL, {
             expectedBytes: YOMI_BYTES,
             fetchImpl: this.fetchImpl,
+            locale,
             onProgress: (p) => {
               yomiLoaded = p.loaded;
               emit({
@@ -200,6 +205,7 @@ export class MiliTtsProvider implements TtsProvider {
           fetchAndCacheBinary(this.store, voiceKey(voice), voiceUrl(voice), {
             expectedBytes: VOICE_BYTES,
             fetchImpl: this.fetchImpl,
+            locale,
             onProgress: (p) => {
               voiceLoaded = p.loaded;
               emit({
@@ -211,7 +217,7 @@ export class MiliTtsProvider implements TtsProvider {
         ]);
 
         // Initialize WASM runtime immediately so first synthesis is instant.
-        await this.ensureInitialized(voice);
+        await this.ensureInitialized(voice, locale);
         const cachedBytes = await this.measureCachedBytes();
         emit({
           status: 'ready',
@@ -252,7 +258,7 @@ export class MiliTtsProvider implements TtsProvider {
     return { ...this.currentStatus };
   }
 
-  private async ensureInitialized(voice: MiliVoiceId): Promise<number> {
+  private async ensureInitialized(voice: MiliVoiceId, locale: UiLocale): Promise<number> {
     if (!this.mili) {
       if (!this.initPromise) {
         this.initPromise = (async () => {
@@ -274,6 +280,7 @@ export class MiliTtsProvider implements TtsProvider {
           const yomiBytes = await fetchAndCacheBinary(this.store, YOMI_KEY, YOMI_URL, {
             expectedBytes: YOMI_BYTES,
             fetchImpl: this.fetchImpl,
+            locale,
           });
           instance.load_yomi(yomiBytes);
 
@@ -290,12 +297,15 @@ export class MiliTtsProvider implements TtsProvider {
     if (existing !== undefined) return existing;
 
     if (!this.wasmModule || !this.mili) {
-      throw new Error('mili-tts 运行时初始化失败');
+      throw new Error(
+        pickLocaleText(locale, 'mili-tts 运行时初始化失败', 'mili-tts runtime failed to initialize'),
+      );
     }
 
     const voiceBytes = await fetchAndCacheBinary(this.store, voiceKey(voice), voiceUrl(voice), {
       expectedBytes: VOICE_BYTES,
       fetchImpl: this.fetchImpl,
+      locale,
     });
 
     const ptr = this.wasmModule.reserve(voiceBytes.byteLength);
@@ -314,7 +324,7 @@ export class MiliTtsProvider implements TtsProvider {
     }
 
     const voice = this.resolveVoice(opts.voice);
-    const modelIndex = await this.ensureInitialized(voice);
+    const modelIndex = await this.ensureInitialized(voice, locale);
     if (opts.signal.aborted) {
       throw new DOMException('Aborted', 'AbortError');
     }

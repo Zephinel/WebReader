@@ -1,5 +1,6 @@
 import Defuddle from 'defuddle';
-import type { ReadableBlock, ReadableDocument } from '../shared/types';
+import { pickLocaleText } from '../shared/i18n';
+import type { ReadableBlock, ReadableDocument, UiLocale } from '../shared/types';
 
 export const BLOCK_ATTR = 'data-webreader-block';
 
@@ -388,6 +389,7 @@ function cloneSanitizedForDefuddle(doc: Document): Document {
 export function extractReadableDocumentWithElements(
   doc: Document,
   url: string = doc.location?.href ?? '',
+  locale: UiLocale = 'zh',
 ): { document: ReadableDocument; elements: Map<string, Element> } {
   const liveIndex = tagLiveBlocks(doc);
   let title = normalizeText(doc.title || '');
@@ -449,7 +451,7 @@ export function extractReadableDocumentWithElements(
 
   return {
     document: {
-      title: title || '未命名网页',
+      title: title || pickLocaleText(locale, '未命名网页', 'Untitled page'),
       url,
       byline,
       blocks,
@@ -467,6 +469,7 @@ export function extractReadableDocumentWithElements(
 export function extractReadableDocument(
   doc: Document,
   url: string = doc.location?.href ?? '',
+  locale: UiLocale = 'zh',
 ): ReadableDocument {
-  return extractReadableDocumentWithElements(doc, url).document;
+  return extractReadableDocumentWithElements(doc, url, locale).document;
 }

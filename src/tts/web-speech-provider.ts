@@ -20,8 +20,27 @@ function pickVoice(voices: SpeechSynthesisVoice[], lang: ChunkLang): SpeechSynth
   );
 }
 
+const VOICES_LOAD_TIMEOUT_MS = 1_000;
+
+/** Chrome fills `getVoices()` asynchronously, so wait briefly for `voiceschanged` when it is empty. */
+function loadVoices(synth: SpeechSynthesis): Promise<SpeechSynthesisVoice[]> {
+  const voices = synth.getVoices();
+  if (voices.length > 0) return Promise.resolve(voices);
+  return new Promise((resolve) => {
+    const finish = () => {
+      clearTimeout(timer);
+      synth.removeEventListener('voiceschanged', finish);
+      resolve(synth.getVoices());
+    };
+    const timer = setTimeout(finish, VOICES_LOAD_TIMEOUT_MS);
+    synth.addEventListener('voiceschanged', finish);
+  });
+}
+
 /**
  * Tier 3 zero-download fallback using the browser's built-in Web Speech API (D-4).
+ * Speaks only with on-device voices (`localService`), because network voices send the text to a
+ * remote service (D-15).
  */
 export class WebSpeechProvider implements TtsProvider {
   readonly id = 'web-speech' as const;
@@ -32,34 +51,48 @@ export class WebSpeechProvider implements TtsProvider {
     return typeof globalThis.speechSynthesis !== 'undefined';
   }
 
-  speakDirect(chunk: SpeechChunk, opts: SynthesizeOptions): Promise<DirectSpeechResult> {
+  async speakDirect(chunk: SpeechChunk, opts: SynthesizeOptions): Promise<DirectSpeechResult> {
     const locale = opts.locale ?? 'zh';
+    if (opts.signal.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
+
+    const synth = globalThis.speechSynthesis;
+    if (!synth) {
+      throw new Error(
+        pickLocaleText(
+          locale,
+          '当前浏览器不支持系统语音朗读',
+          'This browser does not support System Voice playback',
+        ),
+      );
+    }
+
+    const voices = await loadVoices(synth);
+    if (opts.signal.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
+    const voice = pickVoice(
+      voices.filter((v) => v.localService),
+      chunk.lang,
+    );
+    // Never speak without an explicit voice: the browser default can be a network voice.
+    if (!voice) {
+      throw new Error(
+        pickLocaleText(
+          locale,
+          '没有可用的本机系统语音，请安装系统语音包或改用其他语音',
+          'No on-device System Voice is available. Install a system voice pack or choose another voice',
+        ),
+      );
+    }
+
     return new Promise((resolve, reject) => {
-      if (opts.signal.aborted) {
-        reject(new DOMException('Aborted', 'AbortError'));
-        return;
-      }
-
-      const synth = globalThis.speechSynthesis;
-      if (!synth) {
-        reject(
-          new Error(
-            pickLocaleText(
-              locale,
-              '当前浏览器不支持系统语音朗读',
-              'This browser does not support System Voice playback',
-            ),
-          ),
-        );
-        return;
-      }
-
       const utterance = new SpeechSynthesisUtterance(chunk.text);
       utterance.rate = Math.min(2, Math.max(0.5, opts.rate));
       utterance.lang = chunk.lang === 'en' ? 'en-US' : 'zh-CN';
 
-      const voice = pickVoice(synth.getVoices(), chunk.lang);
-      if (voice) utterance.voice = voice;
+      utterance.voice = voice;
 
       const onAbort = () => {
         synth.cancel();

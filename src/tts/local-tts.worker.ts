@@ -1,4 +1,5 @@
 /// <reference lib="webworker" />
+import { pickLocaleText } from '../shared/i18n';
 import { DEFAULT_LOCAL_MODELS } from '../shared/storage';
 import type {
   LocalModelId,
@@ -21,7 +22,7 @@ export type WorkerRequest =
   | { id: number; type: 'updateConfig'; config: LocalModelsConfig }
   | { id: number; type: 'isReady'; modelId: LocalModelId }
   | { id: number; type: 'getStatuses' }
-  | { id: number; type: 'download'; modelId: LocalModelId }
+  | { id: number; type: 'download'; modelId: LocalModelId; locale?: UiLocale }
   | { id: number; type: 'clearCache'; modelId: LocalModelId | 'all' }
   | {
       id: number;
@@ -156,7 +157,13 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
             return;
           }
           if (payload.kind !== 'pcm') {
-            throw new Error('离线语音返回了无效音频格式');
+            throw new Error(
+              pickLocaleText(
+                req.locale ?? 'zh',
+                '离线语音返回了无效音频格式',
+                'Offline voice returned an invalid audio format',
+              ),
+            );
           }
           // Zero-copy structured transfer when `payload.samples` already owns its full ArrayBuffer.
           const ownsFullBuffer =
@@ -211,7 +218,10 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
         case 'download': {
           await collectStatuses();
           const target = req.modelId === 'mili-tts' ? mili : kokoro;
-          await target.downloadModel((status) => postInMemoryStatusUpdate(req.modelId, status));
+          await target.downloadModel(
+            (status) => postInMemoryStatusUpdate(req.modelId, status),
+            req.locale,
+          );
           const statuses = await collectStatuses();
           self.postMessage({ type: 'statusUpdate', statuses } satisfies WorkerResponse);
           self.postMessage({ id: req.id, ok: true, value: statuses } satisfies WorkerResponse);

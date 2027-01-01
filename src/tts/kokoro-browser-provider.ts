@@ -4,6 +4,7 @@ import type {
   LocalModelStatus,
   LocalModelsConfig,
   SpeechChunk,
+  UiLocale,
 } from '../shared/types';
 import {
   clearCacheApiEntries,
@@ -213,7 +214,8 @@ export class KokoroBrowserProvider implements TtsProvider {
 
   private async loadRuntime(
     devicePref: KokoroDevicePreference,
-    onProgress?: (fraction: number) => void,
+    onProgress: ((fraction: number) => void) | undefined,
+    locale: UiLocale,
   ): Promise<KokoroInstance> {
     if (this.tts && this.loadedDevicePref === devicePref) {
       return this.tts;
@@ -318,7 +320,7 @@ export class KokoroBrowserProvider implements TtsProvider {
 
       throw lastError instanceof Error
         ? lastError
-        : new Error('Kokoro 初始化失败');
+        : new Error(pickLocaleText(locale, 'Kokoro 初始化失败', 'Kokoro failed to initialize'));
     })().finally(() => {
       this.loadPromise = null;
     });
@@ -326,7 +328,10 @@ export class KokoroBrowserProvider implements TtsProvider {
     return this.loadPromise;
   }
 
-  async downloadModel(onStatus?: (status: LocalModelStatus) => void): Promise<LocalModelStatus> {
+  async downloadModel(
+    onStatus?: (status: LocalModelStatus) => void,
+    locale: UiLocale = 'zh',
+  ): Promise<LocalModelStatus> {
     if (this.downloadPromise) return this.downloadPromise;
 
     this.downloadPromise = (async () => {
@@ -338,9 +343,13 @@ export class KokoroBrowserProvider implements TtsProvider {
       emit({ status: 'downloading', progress: 0.01, errorMessage: null });
 
       try {
-        await this.loadRuntime(this.getConfig().kokoroDevice, (fraction) => {
-          emit({ status: 'downloading', progress: Math.max(0.01, fraction) });
-        });
+        await this.loadRuntime(
+          this.getConfig().kokoroDevice,
+          (fraction) => {
+            emit({ status: 'downloading', progress: Math.max(0.01, fraction) });
+          },
+          locale,
+        );
 
         // Pre-warm the selected voice + English fallback voice into `kokoro-voices` cache.
         const selectedVoice = this.getConfig().kokoroVoice || 'zf_001';
@@ -439,8 +448,9 @@ export class KokoroBrowserProvider implements TtsProvider {
       throw new DOMException('Aborted', 'AbortError');
     }
 
+    const locale = opts.locale ?? 'zh';
     const pref = this.getConfig().kokoroDevice;
-    let tts = await this.loadRuntime(pref);
+    let tts = await this.loadRuntime(pref, undefined, locale);
     if (opts.signal.aborted) {
       throw new DOMException('Aborted', 'AbortError');
     }
@@ -459,7 +469,7 @@ export class KokoroBrowserProvider implements TtsProvider {
       );
       this.forceWasmFallback = true;
       await this.dispose();
-      tts = await this.loadRuntime('wasm');
+      tts = await this.loadRuntime('wasm', undefined, locale);
       if (opts.signal.aborted) {
         throw new DOMException('Aborted', 'AbortError');
       }
@@ -467,7 +477,6 @@ export class KokoroBrowserProvider implements TtsProvider {
       checked = validateAndSanitizePcm(generated.samples);
     }
 
-    const locale = opts.locale ?? 'zh';
     if (!checked.valid) {
       const reasonMapZh: Record<string, string> = {
         empty: '音频为空',

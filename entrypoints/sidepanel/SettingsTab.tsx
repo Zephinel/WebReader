@@ -1,6 +1,8 @@
 import { createMemo, createSignal, For, onSettled, Show } from 'solid-js';
 import type { LlmHealthResult } from '../../src/extractor/llm-refiner';
 import {
+  applyCloudTtsPreset,
+  applyLlmPreset,
   CLOUD_TTS_PRESETS,
   formatBytes,
   getCloudPresetText,
@@ -315,17 +317,7 @@ export function SettingsTab(props: SettingsTabProps) {
   const selectCloudTtsPreset = (presetId: CloudTtsPresetId) => {
     const preset = CLOUD_TTS_PRESETS.find((p) => p.id === presetId) ?? CLOUD_TTS_PRESETS[0]!;
     setCloudTtsTest(null);
-    const prev = settings().cloudTts;
-    void props.onPatchSettings({
-      cloudTts: {
-        ...prev,
-        presetId: preset.id,
-        protocol: preset.protocol,
-        baseUrl: preset.id === 'custom' ? prev.baseUrl : preset.baseUrl,
-        model: preset.defaultModel || prev.model,
-        voice: preset.id === 'custom' ? prev.voice : preset.defaultVoice,
-      },
-    });
+    void props.onPatchSettings({ cloudTts: applyCloudTtsPreset(settings().cloudTts, preset) });
   };
 
   const runCloudTtsTest = async () => {
@@ -487,16 +479,7 @@ export function SettingsTab(props: SettingsTabProps) {
     setLlmTest(null);
     setDiscoveredLlmModels([]);
     setCustomModelMode(preset.id === 'custom');
-    void props.onPatchSettings({
-      llm: {
-        ...settings().llm,
-        presetId: preset.id,
-        provider: preset.provider,
-        baseUrl: preset.id === 'custom' ? settings().llm.baseUrl : preset.baseUrl,
-        model: preset.defaultModel || settings().llm.model,
-        apiKey: preset.needsApiKey ? settings().llm.apiKey : '',
-      },
-    });
+    void props.onPatchSettings({ llm: applyLlmPreset(settings().llm, preset) });
   };
 
   const themeOptions = createMemo<ReadonlyArray<{ id: ThemeMode; label: string }>>(() => [

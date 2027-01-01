@@ -1,9 +1,11 @@
+import { pickLocaleText } from '../shared/i18n';
 import type {
   LocalModelId,
   LocalModelStatus,
   LocalModelStatusMap,
   LocalModelsConfig,
   SpeechChunk,
+  UiLocale,
 } from '../shared/types';
 import type { WorkerRequest, WorkerResponse, WorkerRuntimeUrls } from './local-tts.worker';
 import type { AudioPayload, SynthesizeOptions, TtsProvider } from './provider';
@@ -25,6 +27,7 @@ export class WorkerLocalTtsClient {
   private worker: Worker | null = null;
   private urls: WorkerRuntimeUrls;
   private latestConfig: LocalModelsConfig;
+  private latestLocale: UiLocale = 'zh';
   private nextId = 1;
   private pending = new Map<number, PendingCall>();
   private onStatusUpdate?: (statuses: LocalModelStatusMap) => void;
@@ -77,7 +80,9 @@ export class WorkerLocalTtsClient {
     };
 
     worker.onerror = (err) => {
-      const message = err.message || '离线语音合成线程异常';
+      const message =
+        err.message ||
+        pickLocaleText(this.latestLocale, '离线语音合成线程异常', 'Offline voice worker failed');
       for (const entry of this.pending.values()) {
         entry.reject(new Error(message));
       }
@@ -127,8 +132,9 @@ export class WorkerLocalTtsClient {
     return statuses;
   }
 
-  async download(modelId: LocalModelId): Promise<LocalModelStatusMap> {
-    const statuses = await this.call<LocalModelStatusMap>({ type: 'download', modelId });
+  async download(modelId: LocalModelId, locale: UiLocale = 'zh'): Promise<LocalModelStatusMap> {
+    this.latestLocale = locale;
+    const statuses = await this.call<LocalModelStatusMap>({ type: 'download', modelId, locale });
     this.lastStatuses = statuses;
     return statuses;
   }
@@ -153,6 +159,7 @@ export class WorkerLocalTtsClient {
       throw new DOMException('Aborted', 'AbortError');
     }
 
+    if (opts.locale) this.latestLocale = opts.locale;
     const worker = this.ensureWorker();
     if (this.readyPromise) await this.readyPromise;
     const id = this.nextId++;
@@ -225,8 +232,11 @@ export class WorkerLocalTtsProvider implements TtsProvider {
     return map[this.id];
   }
 
-  async downloadModel(): Promise<LocalModelStatus> {
-    const map = await this.client.download(this.id);
+  async downloadModel(
+    _onStatus?: (status: LocalModelStatus) => void,
+    locale?: UiLocale,
+  ): Promise<LocalModelStatus> {
+    const map = await this.client.download(this.id, locale);
     return map[this.id];
   }
 

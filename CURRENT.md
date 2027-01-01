@@ -12,4 +12,4 @@ Choose the next post-MVP feature or release milestone (e.g., keyboard shortcuts 
 
 ## Not verified
 
-- Not run: live API tests for SiliconFlow, DeepInfra, Fish Audio, and StepFun; live Windows Chrome/Edge + `Kokoro-FastAPI`; live Chrome use of `AI 精筛` with local Ollama or LM Studio.
+- Not run: live API tests for SiliconFlow, DeepInfra, Fish Audio, and StepFun; live Windows Chrome/Edge + `Kokoro-FastAPI`; live Chrome use of `AI 精筛` with local Ollama or LM Studio; live Chrome use of System Voice with on-device voices only, and of clearing the API key on a provider switch (D-15).

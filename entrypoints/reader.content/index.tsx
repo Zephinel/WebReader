@@ -343,7 +343,11 @@ export default defineContentScript({
               sendResponse({ ok: false, aborted: true });
               return;
             }
-            const { document: doc, elements } = extractWithElements(document, window.location.href);
+            const { document: doc, elements } = extractWithElements(
+              document,
+              window.location.href,
+              locale(),
+            );
             if (seqAtStart !== closeSeq) {
               sendResponse({ ok: false, aborted: true });
               return;

@@ -59,6 +59,21 @@ describe('model-cache', () => {
     expect(await store.has('other-model.bin')).toBe(true);
   });
 
+  it('reports download failures in the UI language (D-14)', async () => {
+    const load = (res: Response, locale?: 'zh' | 'en') =>
+      fetchAndCacheBinary(createMemoryModelStore(), 'k', 'https://huggingface.co/x.gguf', {
+        fetchImpl: (async () => res) as unknown as typeof fetch,
+        locale,
+      });
+    await expect(load(new Response('', { status: 503 }), 'en')).rejects.toThrow(
+      'Model download failed (HTTP 503)',
+    );
+    await expect(load(new Response('', { status: 503 }))).rejects.toThrow('模型下载失败（HTTP 503）');
+    await expect(load(new Response(new Uint8Array()), 'en')).rejects.toThrow(
+      'The downloaded model file is empty',
+    );
+  });
+
   it('formats byte sizes cleanly for Side Panel UI', () => {
     expect(formatBytes(0)).toBe('0 B');
     expect(formatBytes(512)).toBe('512 B');

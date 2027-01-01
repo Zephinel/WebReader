@@ -8,6 +8,9 @@
  *   module can inspect for size and clear on user request.
  */
 
+import { pickLocaleText } from '../shared/i18n';
+import type { UiLocale } from '../shared/types';
+
 export { formatBytes } from '../shared/catalog';
 
 export const MODEL_CACHE_DIR = 'webreader-models';
@@ -298,8 +301,10 @@ export async function fetchAndCacheBinary(
     onProgress?: (progress: DownloadProgress) => void;
     signal?: AbortSignal;
     fetchImpl?: typeof fetch;
+    locale?: UiLocale;
   } = {},
 ): Promise<Uint8Array> {
+  const locale = options.locale ?? 'zh';
   const cached = await store.get(key);
   if (cached && cached.byteLength > 0) {
     options.onProgress?.({
@@ -313,7 +318,13 @@ export async function fetchAndCacheBinary(
   const doFetch = options.fetchImpl ?? ((...args: Parameters<typeof fetch>) => globalThis.fetch(...args));
   const res = await doFetch(url, { signal: options.signal });
   if (!res.ok) {
-    throw new Error(`模型下载失败（HTTP ${res.status}）`);
+    throw new Error(
+      pickLocaleText(
+        locale,
+        `模型下载失败（HTTP ${res.status}）`,
+        `Model download failed (HTTP ${res.status})`,
+      ),
+    );
   }
 
   const headerTotal = Number(res.headers.get('Content-Length') ?? '0');
@@ -355,7 +366,13 @@ export async function fetchAndCacheBinary(
   }
 
   if (bytes.byteLength === 0) {
-    throw new Error('下载的模型文件为空，请重试');
+    throw new Error(
+      pickLocaleText(
+        locale,
+        '下载的模型文件为空，请重试',
+        'The downloaded model file is empty. Try again',
+      ),
+    );
   }
 
   await store.put(key, bytes);
