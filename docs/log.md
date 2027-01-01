@@ -226,3 +226,7 @@ Garden: ["docs/architecture.md","docs/governance.md","docs/product.md"]; 11 find
 ## 2027-01-01 — Fixed the code problems from gardening audit #5
 
 The owner asked to fix all three problems that the audit reported, as proposed (D-15). `WebSpeechProvider` speaks only with on-device voices. Switching the Cloud TTS or LLM provider preset clears the API key (`applyCloudTtsPreset` and `applyLlmPreset` in `src/shared/catalog.ts`). Model download, runtime and worker errors and the title of an untitled page follow the UI language (D-14). Added `tests/web-speech-provider.test.ts` and `tests/provider-presets.test.ts`, and a case in `tests/model-cache.test.ts`; the five Web Speech tests fail against the earlier provider. Ran `npm run test`, `npm run typecheck`, `npm run build` and `npx --no-install docaxioms check --require-base` (all exited 0). Not run: the changed extension in a live browser, including System Voice with real voices.
+
+## 2027-01-01 — README in English and Chinese
+
+Added `README.md` and `README.zh.md` with screenshots in `docs/screenshots/`. The screenshots show the built extension in headless Chrome on macOS with a sample article and a stand-in local server that returned silent audio, so they show the interface and not real synthesis. In a fresh clone, `npm ci` and `npm run build` exited 0. The Local Acceleration commands and `npm run dev` were not run.
