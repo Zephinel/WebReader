@@ -165,8 +165,6 @@ async function createBackgroundOffscreenHarness(
         }
         queue.stop();
         return { ok: true };
-      case 'OFFSCREEN_GET_SYSTEM_THEME':
-        return { theme: 'light' };
       default:
         return undefined;
     }

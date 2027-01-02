@@ -1,28 +1,15 @@
-import type { ResolvedTheme, RuntimeMessage, ThemeMode } from './types';
-
-export const ICON_PATHS_BY_THEME: Record<ResolvedTheme, Record<number, string>> = {
-  dark: {
-    16: 'icon/16.png',
-    32: 'icon/32.png',
-    48: 'icon/48.png',
-    128: 'icon/128.png',
-  },
-  light: {
-    16: 'icon/light/16.png',
-    32: 'icon/light/32.png',
-    48: 'icon/light/48.png',
-    128: 'icon/light/128.png',
-  },
-};
+import type { ResolvedTheme, ThemeMode } from './types';
 
 /**
- * Returns the extension asset URL for the icon variant matching `resolved` theme.
+ * Returns the extension asset URL for the requested icon size.
+ * All surfaces share one unified icon palette (`128` full artwork; `16`/`32`/`48`
+ * optically simplified, centered silhouettes) across both light and dark themes.
  */
 export function getExtensionIconSrc(
-  resolved: ResolvedTheme,
+  _resolved: ResolvedTheme = 'dark',
   size: 16 | 32 | 48 | 128 = 128,
 ): string {
-  return resolved === 'light' ? `/icon/light/${size}.png` : `/icon/${size}.png`;
+  return `/icon/${size}.png`;
 }
 
 /**
@@ -61,8 +48,8 @@ export function subscribeSystemTheme(onChange: (isDark: boolean) => void): () =>
 }
 
 /**
- * Applies the resolved theme to a document's root element and favicon so Tailwind `dark:` variants,
- * native scrollbars, form controls, and tab icons stay in sync.
+ * Applies the resolved theme to a document's root element so Tailwind `dark:` variants,
+ * native scrollbars, and form controls stay in sync.
  */
 export function applyDocumentTheme(
   resolved: ResolvedTheme,
@@ -73,25 +60,4 @@ export function applyDocumentTheme(
   root.dataset.theme = resolved;
   root.classList.toggle('dark', resolved === 'dark');
   root.style.colorScheme = resolved;
-
-  const favicon = doc.querySelector<HTMLLinkElement>('link[rel="icon"]');
-  if (favicon) {
-    favicon.href = getExtensionIconSrc(resolved, 32);
-  }
-}
-
-let lastSyncedToolbarTheme: ResolvedTheme | null = null;
-
-/**
- * Reports the resolved theme from a Window context (Side Panel or Content Script) to the
- * Background Service Worker so the Chrome toolbar extension icon updates dynamically.
- * Deduplicates consecutive calls with the same resolved theme to avoid redundant IPC.
- */
-export function syncToolbarTheme(resolved: ResolvedTheme): void {
-  if (lastSyncedToolbarTheme === resolved) return;
-  lastSyncedToolbarTheme = resolved;
-  if (typeof chrome === 'undefined' || !chrome.runtime?.sendMessage) return;
-  chrome.runtime
-    .sendMessage({ type: 'SYNC_RESOLVED_THEME', theme: resolved } satisfies RuntimeMessage)
-    .catch(() => {});
 }

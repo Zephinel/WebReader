@@ -222,7 +222,6 @@ export type RuntimeMessage =
   | { type: 'TOGGLE_SKIP_BLOCK'; blockId: string }
   | { type: 'SET_PLAYBACK_RATE'; rate: number }
   | { type: 'UPDATE_SETTINGS'; patch: Partial<WebReaderSettings> }
-  | { type: 'SYNC_RESOLVED_THEME'; theme: ResolvedTheme }
   | { type: 'GET_STATE'; tabId?: number }
   | { type: 'OPEN_SIDEPANEL' }
   | { type: 'SIDE_PANEL_OPENED' }
@@ -239,7 +238,6 @@ export type RuntimeMessage =
   | { type: 'STATE_UPDATED'; snapshot: PlaybackSnapshot }
   | { type: 'STATE_TICK'; tick: PlaybackTick }
   | { type: 'OFFSCREEN_PLAY'; tabId: number; runId?: number; chunks: SpeechChunk[]; startIndex: number; settings: WebReaderSettings; skippedBlockIds: string[] }
-  | { type: 'OFFSCREEN_GET_SYSTEM_THEME' }
   | { type: 'OFFSCREEN_PAUSE' }
   | { type: 'OFFSCREEN_RESUME'; tabId?: number; runId?: number }
   | { type: 'OFFSCREEN_STOP'; settings?: WebReaderSettings }

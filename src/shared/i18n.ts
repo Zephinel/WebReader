@@ -18,12 +18,21 @@ export function resolveUiLocale(
   if (setting === 'zh' || setting === 'en') return setting;
   let raw = browserLangHint;
   if (raw === undefined) {
-    if (typeof chrome !== 'undefined' && typeof chrome.i18n?.getUILanguage === 'function') {
-      raw = chrome.i18n.getUILanguage();
-    } else if (typeof navigator !== 'undefined' && typeof process === 'undefined') {
-      raw = navigator.language;
-    } else {
-      return 'zh';
+    if (typeof chrome !== 'undefined') {
+      try {
+        if (typeof chrome.i18n?.getUILanguage === 'function') {
+          raw = chrome.i18n.getUILanguage();
+        }
+      } catch {
+        // Ignore invalidated extension context after extension reload.
+      }
+    }
+    if (raw === undefined) {
+      if (typeof navigator !== 'undefined' && typeof process === 'undefined') {
+        raw = navigator.language;
+      } else {
+        return 'zh';
+      }
     }
   }
   return raw.toLowerCase().startsWith('zh') ? 'zh' : 'en';

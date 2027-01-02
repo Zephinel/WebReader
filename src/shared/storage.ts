@@ -174,13 +174,17 @@ let storageListenerAttached = false;
 
 function ensureStorageCacheListener(): void {
   if (storageListenerAttached) return;
-  if (typeof chrome === 'undefined' || !chrome.storage?.onChanged?.addListener) return;
-  storageListenerAttached = true;
-  chrome.storage.onChanged.addListener((changes, areaName) => {
-    if (areaName !== 'local' || !changes[STORAGE_KEY]) return;
-    const next = changes[STORAGE_KEY].newValue as Partial<WebReaderSettings> | undefined;
-    cachedSettings = next ? mergeSettings(DEFAULT_SETTINGS, next) : createRecommendedSettings();
-  });
+  try {
+    if (typeof chrome === 'undefined' || !chrome.storage?.onChanged?.addListener) return;
+    chrome.storage.onChanged.addListener((changes, areaName) => {
+      if (areaName !== 'local' || !changes[STORAGE_KEY]) return;
+      const next = changes[STORAGE_KEY].newValue as Partial<WebReaderSettings> | undefined;
+      cachedSettings = next ? mergeSettings(DEFAULT_SETTINGS, next) : createRecommendedSettings();
+    });
+    storageListenerAttached = true;
+  } catch {
+    // Ignore invalidated extension context after extension reload.
+  }
 }
 
 /**
@@ -195,16 +199,23 @@ export async function loadSettings(): Promise<WebReaderSettings> {
   ensureStorageCacheListener();
   if (cachedSettings) return cachedSettings;
   if (!inflightLoad) {
-    inflightLoad = chrome.storage.local
-      .get(STORAGE_KEY)
-      .then((result) => {
-        const stored = result[STORAGE_KEY] as Partial<WebReaderSettings> | undefined;
-        cachedSettings = stored ? mergeSettings(DEFAULT_SETTINGS, stored) : createRecommendedSettings();
-        return cachedSettings;
-      })
-      .finally(() => {
-        inflightLoad = null;
-      });
+    try {
+      inflightLoad = chrome.storage.local
+        .get(STORAGE_KEY)
+        .then((result) => {
+          const stored = result[STORAGE_KEY] as Partial<WebReaderSettings> | undefined;
+          cachedSettings = stored
+            ? mergeSettings(DEFAULT_SETTINGS, stored)
+            : createRecommendedSettings();
+          return cachedSettings;
+        })
+        .catch(() => createRecommendedSettings())
+        .finally(() => {
+          inflightLoad = null;
+        });
+    } catch {
+      return createRecommendedSettings();
+    }
   }
   return inflightLoad;
 }

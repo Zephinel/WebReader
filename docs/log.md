@@ -288,3 +288,23 @@ Fixed a privacy bug where pausing Cloud TTS playback, switching to Smart Auto or
 - Added `tests/paused-settings-privacy.test.ts` (4 privacy cases failed red against the unfixed code and pass green after the fix) plus unit tests in `tests/state-transitions.test.ts` and `tests/audio-queue.test.ts`. Updated `docs/architecture.md`.
 
 Ran `npm run test` (16 files / 78 tests passed), `npm run typecheck`, `npm run build`, `npx --no-install docaxioms impact`, and `npx --no-install docaxioms check --require-base` (all exited 0). Not run: live Chrome tryout with a real Cloud TTS API key.
+
+## 2027-01-02 — Same-origin iframe extraction and invalidated-context guards
+
+Investigated `http://localhost:27319/document/m4SQPsCESDU9RmN8RLI3f` in ego-browser: the top-level shell held only a header bar while the full document (`<main>` / `<article>`, 124 blocks) lived inside a same-origin `<iframe>`, causing `No readable article content found on this page`. Also guarded content-script extension API calls against `Uncaught Error: Extension context invalidated.` after extension reloads.
+
+- `src/extractor/dom-extractor.ts`: when top-level extraction returns empty or sparse text (`< 200` chars), inspects visible non-noise same-origin `<iframe>` documents (up to depth 3) and adopts the richest iframe result while preserving the top-level title and URL; strips ARIA `role="toolbar"` containers (e.g. table dimension toolbars) as UI chrome and reads viewport width from each document's own `defaultView`.
+- `entrypoints/reader.content/index.tsx`, `src/shared/storage.ts`, `src/shared/theme.ts`, and `src/shared/i18n.ts`: injects highlight styles and attaches click-to-jump / wheel listeners to each extracted element's `ownerDocument` (including same-origin iframes); checks `chrome.runtime?.id` and wraps `chrome.runtime.*`, `chrome.storage.*`, and `chrome.i18n.*` calls so stale content scripts tear down cleanly after extension reloads instead of throwing uncaught errors.
+- Updated `docs/architecture.md` and added regression tests in `tests/dom-extractor.test.ts` and `tests/theme-and-i18n.test.ts`.
+
+Ran `npm run test` (16 files / 81 tests passed), `npm run typecheck`, `npm run build`, `npx --no-install docaxioms check --require-base`, and verified the built `.output/chrome-mv3/extractor.js` live on `http://localhost:27319/document/m4SQPsCESDU9RmN8RLI3f` in ego-browser (extracted 124 live-anchored blocks / 5,881 chars with title `docaxioms：现状与下一步` and zero toolbar/toast leaks). Not run: interactive audio playback and click-to-jump inside Chrome after reloading the unpacked extension.
+
+## 2027-01-02 — Optically simplified unified small extension icons
+
+The owner reported that downscaled 16/32 px toolbar icons lost readability (especially the light variant on a light Chrome toolbar) and that Chrome's native Side Panel title bar stayed dark because it reads static `manifest.icons`, and chose Option A (one high-contrast simplified small icon set shared across light and dark toolbars).
+
+- Replaced `public/icon/{16,32,48}.png` with centered, optically simplified vector-rendered icons matching `public/icon/128.png`'s palette and finish (deep indigo badge with subtle light rim, centered white page with curved orange fold, simplified text lines, and 3 luminous amber waveform bars), and unified the Side Panel header logo onto `public/icon/128.png` across both themes (removing `public/icon/light/`) so the native Side Panel title bar, toolbar, and in-panel brand logo share one consistent style.
+- Simplified `src/shared/theme.ts`, `src/shared/types.ts`, `entrypoints/background.ts`, `entrypoints/offscreen/main.ts`, `entrypoints/reader.content/index.tsx`, and `entrypoints/sidepanel/App.tsx`: removed runtime `chrome.action.setIcon` / `SYNC_RESOLVED_THEME` / startup `OFFSCREEN_GET_SYSTEM_THEME` (`MATCH_MEDIA`) plumbing now that small icons are unified.
+- Updated `docs/product.md`, `docs/architecture.md`, `tests/theme-and-i18n.test.ts`, and `tests/paused-settings-privacy.test.ts`.
+
+Ran `npm run test`, `npm run typecheck`, `npm run build`, and `npx --no-install docaxioms check --require-base`, and inspected the rendered 16/32/48 px icons against light and dark Chrome toolbar mockups in ego-browser. Not run: live visual check in the real Chrome toolbar after reloading `.output/chrome-mv3/`.

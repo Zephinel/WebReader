@@ -20,11 +20,15 @@ import {
   formatSynthesisFallbackNotice,
   getCloudTtsStatusBadge,
 } from '../src/shared/state-transitions';
-import { createRecommendedSettings, DEFAULT_CLOUD_TTS_CONFIG, DEFAULT_SETTINGS } from '../src/shared/storage';
+import {
+  createRecommendedSettings,
+  DEFAULT_CLOUD_TTS_CONFIG,
+  DEFAULT_SETTINGS,
+  loadSettings,
+} from '../src/shared/storage';
 import {
   applyDocumentTheme,
   getExtensionIconSrc,
-  ICON_PATHS_BY_THEME,
   resolveTheme,
 } from '../src/shared/theme';
 import type { LocalModelStatusMap, ReadableBlock, SpeechChunk, TtsRoutingMode } from '../src/shared/types';
@@ -203,23 +207,19 @@ describe('theme and i18n', () => {
     expect(Object.keys(MESSAGES.en).sort()).toEqual(Object.keys(MESSAGES.zh).sort());
   });
 
-  it('ships complete light/dark icon assets and provides bilingual info tooltips for all TTS models', () => {
-    for (const theme of ['dark', 'light'] as const) {
-      for (const path of Object.values(ICON_PATHS_BY_THEME[theme])) {
-        expect(existsSync(resolve('public', path)), `missing public/${path}`).toBe(true);
-      }
+  it('ships complete icon assets and provides bilingual info tooltips for all TTS models', () => {
+    for (const path of [
+      'icon/16.png',
+      'icon/32.png',
+      'icon/48.png',
+      'icon/128.png',
+    ]) {
+      expect(existsSync(resolve('public', path)), `missing public/${path}`).toBe(true);
     }
-    expect(getExtensionIconSrc('light', 128)).toBe('/icon/light/128.png');
-    expect(getExtensionIconSrc('dark', 128)).toBe('/icon/128.png');
-
-    const link = document.createElement('link');
-    link.rel = 'icon';
-    document.head.appendChild(link);
-    applyDocumentTheme('light', document);
-    expect(link.getAttribute('href')).toBe('/icon/light/32.png');
-    applyDocumentTheme('dark', document);
-    expect(link.getAttribute('href')).toBe('/icon/32.png');
-    link.remove();
+    for (const size of [16, 32, 48, 128] as const) {
+      expect(getExtensionIconSrc('light', size)).toBe(`/icon/${size}.png`);
+      expect(getExtensionIconSrc('dark', size)).toBe(`/icon/${size}.png`);
+    }
 
     const modes: TtsRoutingMode[] = ['auto', 'mili-tts', 'kokoro', 'sidecar', 'cloud-tts', 'web-speech'];
     const localPresets: LocalPresetInfoKey[] = ['mac-kokoro', 'mac-qwen3', 'win-kokoro', 'win-qwen3'];
@@ -242,6 +242,27 @@ describe('theme and i18n', () => {
           expect(info.summary.length).toBeGreaterThan(0);
         }
       }
+    }
+  });
+
+  it('handles invalidated extension contexts safely in i18n and settings load', async () => {
+    const prevChrome = (globalThis as { chrome?: unknown }).chrome;
+    const throwInvalidated = () => {
+      throw new Error('Extension context invalidated.');
+    };
+    (globalThis as { chrome?: unknown }).chrome = {
+      i18n: { getUILanguage: throwInvalidated },
+      storage: {
+        local: { get: throwInvalidated },
+        onChanged: { addListener: throwInvalidated },
+      },
+    };
+    try {
+      expect(() => resolveUiLocale('auto')).not.toThrow();
+      const settings = await loadSettings();
+      expect(settings.routingMode).toBe(DEFAULT_SETTINGS.routingMode);
+    } finally {
+      (globalThis as { chrome?: unknown }).chrome = prevChrome;
     }
   });
 });

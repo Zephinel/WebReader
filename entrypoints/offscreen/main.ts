@@ -1,7 +1,6 @@
 import { getCloudPresetText, resolveCloudTtsPreset } from '../../src/shared/catalog';
 import { getMessages, resolveUiLocale } from '../../src/shared/i18n';
 import { DEFAULT_SETTINGS } from '../../src/shared/storage';
-import { resolveTheme } from '../../src/shared/theme';
 import type {
   LocalModelId,
   LocalModelStatusMap,
@@ -154,10 +153,6 @@ chrome.runtime.onMessage.addListener((message: RuntimeMessage, _sender, sendResp
         )
         .catch(() => {});
       sendResponse({ ok: true });
-      return false;
-    }
-    case 'OFFSCREEN_GET_SYSTEM_THEME': {
-      sendResponse({ theme: resolveTheme('system') });
       return false;
     }
 

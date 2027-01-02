@@ -295,6 +295,112 @@ describe('dom-extractor', () => {
       expect(texts.includes('第一节标题')).toBe(page.includes('第一节标题'));
     }
   });
+
+  it('extracts from a same-origin iframe when the top-level shell holds no or sparse text, and strips role="toolbar" UI', () => {
+    document.title = 'docaxioms：现状与下一步';
+    document.body.innerHTML = `
+      <div class="top-bar">
+        <div>Get a notification when an agent needs your approval</div>
+      </div>
+      <iframe id="doc-frame"></iframe>
+      <iframe id="cross-origin-frame"></iframe>
+      <aside><iframe id="sidebar-frame"></iframe></aside>
+      <iframe id="hidden-frame" hidden></iframe>
+    `;
+
+    const buildDoc = (html: string, title: string): Document => {
+      const d = document.implementation.createHTMLDocument(title);
+      d.body.innerHTML = html;
+      return d;
+    };
+
+    const mainIframeDoc = buildDoc(
+      `
+        <main>
+          <article>
+            <div role="toolbar"><span>2 rows · 3 columns</span></div>
+            <h1>docaxioms：现状与下一步</h1>
+            <p>你批准的三步都做完了，改动已推送到开发分支，还没发布新版本。按需提醒的钩子建议不做。</p>
+            <h2>三步的结果</h2>
+            <p>代码看不出是特意的，就补测试；暂时不补的记进计划；不好测的写一句。没做完的进计划，验收进日志。</p>
+            <p>在实际的网页朗读扩展中，即使文档正文放在同源嵌入式框架里，也应该能够正确提取并高亮当前朗读段落。</p>
+          </article>
+        </main>
+      `,
+      'docaxioms-next-steps',
+    );
+    const hiddenIframeDoc = buildDoc(
+      '<main><article><p>这段隐藏框架里的长文本不应该被提取出来，因为它设置了 hidden 属性，用来测试可见性过滤。</p></article></main>',
+      'hidden',
+    );
+    const asideIframeDoc = buildDoc(
+      '<main><article><p>侧边栏框架里的推荐文本也不应该被当成正文提取出来，因为它位于 aside 容器内。</p></article></main>',
+      'aside',
+    );
+
+    const docFrame = document.getElementById('doc-frame') as HTMLIFrameElement;
+    const crossOriginFrame = document.getElementById('cross-origin-frame') as HTMLIFrameElement;
+    const hiddenFrame = document.getElementById('hidden-frame') as HTMLIFrameElement;
+    const asideFrame = document.getElementById('sidebar-frame') as HTMLIFrameElement;
+    Object.defineProperty(docFrame, 'contentDocument', { value: mainIframeDoc, configurable: true });
+    Object.defineProperty(crossOriginFrame, 'contentDocument', {
+      get() {
+        throw new DOMException('Blocked cross-origin frame', 'SecurityError');
+      },
+      configurable: true,
+    });
+    Object.defineProperty(hiddenFrame, 'contentDocument', { value: hiddenIframeDoc, configurable: true });
+    Object.defineProperty(asideFrame, 'contentDocument', { value: asideIframeDoc, configurable: true });
+
+    const { document: extracted, elements } = extractReadableDocumentWithElements(
+      document,
+      'http://localhost:27319/document/demo',
+      'zh',
+    );
+
+    expect(extracted.title).toBe('docaxioms：现状与下一步');
+    expect(extracted.url).toBe('http://localhost:27319/document/demo');
+    const texts = extracted.blocks.map((b) => b.text);
+    expect(texts.some((t) => t.includes('你批准的三步都做完了'))).toBe(true);
+    expect(texts.some((t) => t.includes('代码看不出是特意的'))).toBe(true);
+    expect(texts.some((t) => t.includes('2 rows · 3 columns'))).toBe(false);
+    expect(texts.some((t) => t.includes('Get a notification'))).toBe(false);
+    expect(texts.some((t) => t.includes('隐藏框架'))).toBe(false);
+    expect(texts.some((t) => t.includes('侧边栏框架'))).toBe(false);
+
+    // Live elements belong to the iframe document and carry the block attribute.
+    const bodyBlock = extracted.blocks.find((b) => b.text.includes('你批准的三步都做完了'));
+    expect(bodyBlock).toBeDefined();
+    const el = elements.get(bodyBlock!.id);
+    expect(el?.ownerDocument).toBe(mainIframeDoc);
+    expect(el?.getAttribute(BLOCK_ATTR)).toBe(bodyBlock!.id);
+  });
+
+  it('keeps top-level article content instead of switching to a same-origin iframe when top-level has full text', () => {
+    document.title = 'Main Page';
+    document.body.innerHTML = `
+      <main>
+        <article>
+          <h1>主页面文章标题</h1>
+          <p>这是主页面里的第一段完整正文内容，长度足够长，用来验证当主页面本身已经包含完整文章时不会误切到页面内嵌的同源框架里。网页朗读器会先评估顶层文档的正文长度，只有在顶层壳页几乎没有正文时才会检查同源框架。</p>
+          <p>这是主页面里的第二段完整正文内容，继续补充说明双阶段提取流水线会优先保留顶层文档的正文段落，同时保持段落高亮锚点、自动滚动和点击跳读行为完全不变，避免嵌入式小部件反客为主。</p>
+          <p>这是主页面里的第三段完整正文内容，用于确保总字数超过稀疏壳页阈值，测试顶层文档与内嵌框架同时存在时的优先级判断。</p>
+        </article>
+      </main>
+      <iframe id="embed"></iframe>
+    `;
+    const embedDoc = document.implementation.createHTMLDocument('Embed');
+    embedDoc.body.innerHTML = `<main><article><p>${'内嵌框架正文内容。'.repeat(60)}</p></article></main>`;
+    Object.defineProperty(document.getElementById('embed')!, 'contentDocument', {
+      value: embedDoc,
+      configurable: true,
+    });
+
+    const extracted = extractReadableDocument(document, 'https://example.com/main', 'zh');
+    const texts = extracted.blocks.map((b) => b.text);
+    expect(texts.some((t) => t.includes('主页面里的第一段完整正文内容'))).toBe(true);
+    expect(texts.some((t) => t.includes('内嵌框架正文内容'))).toBe(false);
+  });
 });
 
 function tIncludes(haystack: string, needle: string): boolean {

@@ -113,7 +113,8 @@ function isInsideNoise(
       role === 'banner' ||
       role === 'contentinfo' ||
       role === 'complementary' ||
-      role === 'tablist'
+      role === 'tablist' ||
+      role === 'toolbar'
     ) {
       structuralNoise = true;
       break;
@@ -523,6 +524,7 @@ function parseCleanedHtml(
   html: string,
   doc: Document,
   liveIndex: LiveBlockIndex,
+  viewportWidth: number,
 ): ReadableBlock[] {
   const template = doc.createElement('template');
   template.innerHTML = html;
@@ -538,7 +540,6 @@ function parseCleanedHtml(
   let fallbackCounter = 0;
   let looseIndex: LooseTextIndex | undefined;
 
-  const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 0;
   for (const node of nodes) {
     if (isInsideNoise(node, false, 0, templateNoiseCache)) continue;
     const text = extractBlockText(node);
@@ -591,10 +592,12 @@ function parseCleanedHtml(
   return deduplicateAndFilterBlocks(blocks, keepShort);
 }
 
-function fallbackExtractFromLiveDom(liveIndex: LiveBlockIndex): ReadableBlock[] {
+function fallbackExtractFromLiveDom(
+  liveIndex: LiveBlockIndex,
+  viewportWidth: number,
+): ReadableBlock[] {
   const blocks: ReadableBlock[] = [];
   const liveNoiseCache = new WeakMap<Element, boolean>();
-  const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 0;
   for (const [id, { el, text }] of liveIndex.byId.entries()) {
     if (isInsideNoise(el, true, viewportWidth, liveNoiseCache)) continue;
     if (text.length < 8 && !/^H[1-6]$/.test(el.tagName)) continue;
@@ -632,21 +635,70 @@ function cloneSanitizedForDefuddle(doc: Document): Document {
   for (let i = 0; i < junk.length; i += 1) {
     junk[i]!.remove();
   }
+  for (const toolbar of cloned.querySelectorAll('[role="toolbar"]')) {
+    if (!holdsMainContent(toolbar)) {
+      toolbar.remove();
+    }
+  }
   protectContentLists(cloned);
   protectShortCaptions(cloned);
   return cloned;
 }
 
-/**
- * Layer 1 extraction returning both the cleaned `ReadableDocument` and a direct `blockId -> Element`
- * map for live highlighting/click-to-jump without a second full-page DOM query.
- */
-export function extractReadableDocumentWithElements(
+const SPARSE_TOP_LEVEL_CHARS = 200;
+const MIN_IFRAME_OVERRIDE_CHARS = 100;
+const MAX_IFRAME_DEPTH = 3;
+
+function getDocumentViewportWidth(doc: Document): number {
+  const viewWidth = doc.defaultView?.innerWidth;
+  if (typeof viewWidth === 'number' && viewWidth > 0) return viewWidth;
+  return typeof window !== 'undefined' ? window.innerWidth : 0;
+}
+
+function collectAccessibleSameOriginIframes(
+  rootDoc: Document,
+  visited: WeakSet<Document>,
+  depth = 0,
+): Document[] {
+  if (depth >= MAX_IFRAME_DEPTH) return [];
+  const results: Document[] = [];
+  const noiseCache = new WeakMap<Element, boolean>();
+  const rootRect =
+    typeof rootDoc.documentElement?.getBoundingClientRect === 'function'
+      ? rootDoc.documentElement.getBoundingClientRect()
+      : null;
+  const hasLayout = Boolean(rootRect && rootRect.width > 0);
+
+  for (const iframe of rootDoc.querySelectorAll('iframe')) {
+    if (iframe.hasAttribute('hidden') || iframe.getAttribute('aria-hidden') === 'true') continue;
+    if (isInsideNoise(iframe, false, 0, noiseCache)) continue;
+    if (hasLayout && typeof iframe.getBoundingClientRect === 'function') {
+      const rect = iframe.getBoundingClientRect();
+      if (rect.width < 200 || rect.height < 120) continue;
+    }
+
+    let childDoc: Document | null = null;
+    try {
+      childDoc = iframe.contentDocument;
+    } catch {
+      continue;
+    }
+    if (!childDoc?.body || visited.has(childDoc)) continue;
+    visited.add(childDoc);
+    results.push(childDoc);
+    results.push(...collectAccessibleSameOriginIframes(childDoc, visited, depth + 1));
+  }
+
+  return results;
+}
+
+function extractFromSingleDocument(
   doc: Document,
-  url: string = doc.location?.href ?? '',
-  locale: UiLocale = 'zh',
+  url: string,
+  locale: UiLocale,
 ): { document: ReadableDocument; elements: Map<string, Element> } {
   const liveIndex = tagLiveBlocks(doc);
+  const viewportWidth = getDocumentViewportWidth(doc);
   let title = normalizeText(doc.title || '');
   let byline: string | undefined;
   let blocks: ReadableBlock[] = [];
@@ -664,7 +716,7 @@ export function extractReadableDocumentWithElements(
     if (parsed.title) title = normalizeText(parsed.title);
     if (parsed.author) byline = normalizeText(parsed.author);
     if (parsed.content) {
-      blocks = parseCleanedHtml(parsed.content, doc, liveIndex);
+      blocks = parseCleanedHtml(parsed.content, doc, liveIndex, viewportWidth);
     }
 
     // Safety retry for unknown multi-section sites where default content patterns still truncated >55% of body.
@@ -678,7 +730,12 @@ export function extractReadableDocumentWithElements(
           removeContentPatterns: false,
         }).parse();
         if (retryParsed.content) {
-          const retryBlocks = parseCleanedHtml(retryParsed.content, doc, liveIndex);
+          const retryBlocks = parseCleanedHtml(
+            retryParsed.content,
+            doc,
+            liveIndex,
+            viewportWidth,
+          );
           if (
             sumBlocksTextLength(retryBlocks) > defaultTextLen * 1.5 &&
             retryBlocks.length > blocks.length
@@ -693,7 +750,7 @@ export function extractReadableDocumentWithElements(
   }
 
   if (blocks.length === 0) {
-    blocks = fallbackExtractFromLiveDom(liveIndex);
+    blocks = fallbackExtractFromLiveDom(liveIndex, viewportWidth);
   }
 
   const elements = new Map<string, Element>();
@@ -713,6 +770,62 @@ export function extractReadableDocumentWithElements(
     },
     elements,
   };
+}
+
+/**
+ * Layer 1 extraction returning both the cleaned `ReadableDocument` and a direct `blockId -> Element`
+ * map for live highlighting/click-to-jump without a second full-page DOM query.
+ * When a top-level shell page holds little or no readable text, checks visible same-origin
+ * `<iframe>` documents (for example embedded document viewers) and anchors their live elements.
+ */
+export function extractReadableDocumentWithElements(
+  doc: Document,
+  url: string = doc.location?.href ?? '',
+  locale: UiLocale = 'zh',
+): { document: ReadableDocument; elements: Map<string, Element> } {
+  const primary = extractFromSingleDocument(doc, url, locale);
+  const primaryTextLen = sumBlocksTextLength(primary.document.blocks);
+
+  if (primary.document.blocks.length === 0 || primaryTextLen < SPARSE_TOP_LEVEL_CHARS) {
+    const visited = new WeakSet<Document>([doc]);
+    const iframeDocs = collectAccessibleSameOriginIframes(doc, visited);
+    let best: { document: ReadableDocument; elements: Map<string, Element> } | null = null;
+    let bestTextLen = 0;
+
+    for (const iframeDoc of iframeDocs) {
+      if ((iframeDoc.body?.textContent?.trim().length ?? 0) < 20) continue;
+      let iframeUrl = url;
+      try {
+        iframeUrl = iframeDoc.location?.href || url;
+      } catch {
+        // Keep top-level URL if iframe location is unavailable.
+      }
+      const candidate = extractFromSingleDocument(iframeDoc, iframeUrl, locale);
+      const candidateTextLen = sumBlocksTextLength(candidate.document.blocks);
+      if (candidateTextLen > bestTextLen) {
+        best = candidate;
+        bestTextLen = candidateTextLen;
+      }
+    }
+
+    if (
+      best &&
+      ((primary.document.blocks.length === 0 && best.document.blocks.length > 0) ||
+        bestTextLen >= Math.max(MIN_IFRAME_OVERRIDE_CHARS, primaryTextLen * 2))
+    ) {
+      const topTitle = normalizeText(doc.title || '');
+      return {
+        document: {
+          ...best.document,
+          title: topTitle || best.document.title,
+          url,
+        },
+        elements: best.elements,
+      };
+    }
+  }
+
+  return primary;
 }
 
 /**

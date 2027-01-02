@@ -7,7 +7,6 @@ import {
   detectSystemDark,
   resolveTheme,
   subscribeSystemTheme,
-  syncToolbarTheme,
 } from '../../src/shared/theme';
 import type {
   PlaybackSnapshot,
@@ -25,9 +24,9 @@ const RATES = [0.85, 1.0, 1.25, 1.5, 1.75];
 
 const EMPTY_SNAPSHOT: PlaybackSnapshot = createEmptySnapshot(null);
 
-function ensureHighlightStyles(): void {
-  if (document.getElementById(HOST_STYLE_ID)) return;
-  const style = document.createElement('style');
+function ensureHighlightStyles(targetDoc: Document = document): void {
+  if (targetDoc.getElementById(HOST_STYLE_ID)) return;
+  const style = targetDoc.createElement('style');
   style.id = HOST_STYLE_ID;
   style.textContent = `
     [${BLOCK_ATTR}].webreader-readable {
@@ -42,7 +41,15 @@ function ensureHighlightStyles(): void {
       border-radius: 2px;
     }
   `;
-  document.head.appendChild(style);
+  (targetDoc.head ?? targetDoc.documentElement)?.appendChild(style);
+}
+
+function isExtensionContextValid(): boolean {
+  try {
+    return typeof chrome !== 'undefined' && Boolean(chrome.runtime?.id);
+  } catch {
+    return false;
+  }
 }
 
 export default defineContentScript({
@@ -62,7 +69,17 @@ export default defineContentScript({
     );
     const [systemDark, setSystemDark] = createSignal<boolean>(detectSystemDark());
     const [expanded, setExpandedSignal] = createSignal<boolean>(false);
-    let pageListenersAttached = false;
+    let contentDocs = new Set<Document>([document]);
+    const attachedDocs = new Set<Document>();
+    let tornDown = false;
+    let uiHandle: { remove: () => void } | null = null;
+    let messageListener:
+      | ((
+          message: RuntimeMessage | { type: 'PING_READER' },
+          sender: chrome.runtime.MessageSender,
+          sendResponse: (response?: unknown) => void,
+        ) => boolean)
+      | null = null;
 
     const onUserScroll = () => {
       userScrolledAt = Date.now();
@@ -77,36 +94,67 @@ export default defineContentScript({
 
       const blockId = blockEl.getAttribute(BLOCK_ATTR);
       if (blockId) {
-        chrome.runtime.sendMessage({ type: 'JUMP_TO_BLOCK', blockId } satisfies RuntimeMessage).catch(() => {});
+        void sendRuntimeMessage({ type: 'JUMP_TO_BLOCK', blockId });
+      }
+    };
+
+    const detachPageListeners = (targetDoc: Document) => {
+      try {
+        targetDoc.defaultView?.removeEventListener('wheel', onUserScroll);
+        targetDoc.removeEventListener('click', onDocumentClick);
+      } catch {
+        // Ignore errors from detached or navigated same-origin iframes.
+      }
+      attachedDocs.delete(targetDoc);
+    };
+
+    const syncPageListeners = (isExpanded: boolean) => {
+      if (!isExpanded) {
+        for (const targetDoc of Array.from(attachedDocs)) {
+          detachPageListeners(targetDoc);
+        }
+        return;
+      }
+      for (const targetDoc of Array.from(attachedDocs)) {
+        if (!contentDocs.has(targetDoc)) {
+          detachPageListeners(targetDoc);
+        }
+      }
+      for (const targetDoc of contentDocs) {
+        if (attachedDocs.has(targetDoc)) continue;
+        try {
+          targetDoc.defaultView?.addEventListener('wheel', onUserScroll, { passive: true });
+          targetDoc.addEventListener('click', onDocumentClick);
+          attachedDocs.add(targetDoc);
+        } catch {
+          // Ignore errors from detached or cross-origin iframes.
+        }
       }
     };
 
     const setExpanded = (next: boolean) => {
       setExpandedSignal(next);
-      if (next && !pageListenersAttached) {
-        pageListenersAttached = true;
-        window.addEventListener('wheel', onUserScroll, { passive: true });
-        document.addEventListener('click', onDocumentClick);
-      } else if (!next && pageListenersAttached) {
-        pageListenersAttached = false;
-        window.removeEventListener('wheel', onUserScroll);
-        document.removeEventListener('click', onDocumentClick);
-      }
+      syncPageListeners(next);
     };
 
     const resolvedTheme = createMemo(() => resolveTheme(themeMode(), systemDark()));
     const locale = createMemo(() => resolveUiLocale(languageSetting()));
 
-    void loadSettings().then((s) => {
-      setRate(s.playbackRate);
-      setThemeMode(s.theme);
-      setLanguageSetting(s.language);
-    });
+    void loadSettings()
+      .then((s) => {
+        if (tornDown) return;
+        setRate(s.playbackRate);
+        setThemeMode(s.theme);
+        setLanguageSetting(s.language);
+      })
+      .catch(() => {});
 
     const unsubscribeSystemTheme = subscribeSystemTheme((isDark) => {
+      if (!isExtensionContextValid()) {
+        teardown();
+        return;
+      }
       setSystemDark(isDark);
-      // Only sync toolbar icon on actual OS theme change so normal page loads send zero IPC.
-      syncToolbarTheme(resolveTheme(themeMode(), isDark));
     });
 
     const onStorageChanged = (
@@ -119,7 +167,13 @@ export default defineContentScript({
       if (next.theme) setThemeMode(next.theme);
       if (next.language) setLanguageSetting(next.language);
     };
-    chrome.storage?.onChanged?.addListener(onStorageChanged);
+    if (isExtensionContextValid()) {
+      try {
+        chrome.storage?.onChanged?.addListener(onStorageChanged);
+      } catch {
+        // Ignore if extension context invalidated during startup.
+      }
+    }
 
     let lastHighlightedEl: Element | null = null;
     let lastHighlightedBlockId: string | null = null;
@@ -131,60 +185,134 @@ export default defineContentScript({
     let closeSeq = 0;
     let userScrolledAt = 0;
     type ExtractWithElementsFn = typeof import('../../src/extractor/dom-extractor').extractReadableDocumentWithElements;
-    let extractorLoadPromise: Promise<ExtractWithElementsFn> | null = null;
+    let extractorLoadPromise: Promise<ExtractWithElementsFn | null> | null = null;
 
-    const preloadExtractor = (): Promise<ExtractWithElementsFn> => {
+    const sendRuntimeMessage = <T = unknown>(message: RuntimeMessage): Promise<T | undefined> => {
+      if (!isExtensionContextValid()) {
+        teardown();
+        return Promise.resolve(undefined);
+      }
+      try {
+        return Promise.resolve(chrome.runtime.sendMessage(message) as Promise<T>).catch((err) => {
+          if (!isExtensionContextValid()) {
+            teardown();
+            return undefined;
+          }
+          if (err instanceof Error && /context invalidated/i.test(err.message)) {
+            teardown();
+          }
+          return undefined;
+        });
+      } catch {
+        teardown();
+        return Promise.resolve(undefined);
+      }
+    };
+
+    const preloadExtractor = async (): Promise<ExtractWithElementsFn | null> => {
       const existing = (globalThis as { __webreaderExtractWithElements?: ExtractWithElementsFn })
         .__webreaderExtractWithElements;
-      if (existing) return Promise.resolve(existing);
+      if (existing) return existing;
+      if (!isExtensionContextValid()) {
+        teardown();
+        return null;
+      }
       if (!extractorLoadPromise) {
-        const url = chrome.runtime.getURL('/extractor.js');
-        extractorLoadPromise = import(/* @vite-ignore */ url).then(() => {
-          const fn = (globalThis as { __webreaderExtractWithElements?: ExtractWithElementsFn })
-            .__webreaderExtractWithElements;
-          if (!fn) throw new Error('Extractor module did not initialize');
-          return fn;
-        });
+        let url: string;
+        try {
+          url = chrome.runtime.getURL('/extractor.js');
+        } catch {
+          teardown();
+          return null;
+        }
+        extractorLoadPromise = import(/* @vite-ignore */ url)
+          .then(() => {
+            const fn = (globalThis as { __webreaderExtractWithElements?: ExtractWithElementsFn })
+              .__webreaderExtractWithElements;
+            if (!fn) throw new Error('Extractor module did not initialize');
+            return fn;
+          })
+          .catch((err) => {
+            extractorLoadPromise = null;
+            if (!isExtensionContextValid()) {
+              teardown();
+              return null;
+            }
+            throw err;
+          });
       }
       return extractorLoadPromise;
     };
 
     const clearHighlights = () => {
       if (lastHighlightedEl) {
-        lastHighlightedEl.classList.remove('webreader-active');
+        try {
+          lastHighlightedEl.classList.remove('webreader-active');
+        } catch {
+          // Ignore detached iframe elements.
+        }
         lastHighlightedEl = null;
       }
       lastHighlightedBlockId = null;
       for (const el of markedReadableEls) {
-        el.classList.remove('webreader-readable');
+        try {
+          el.classList.remove('webreader-readable');
+        } catch {
+          // Ignore detached iframe elements.
+        }
       }
       markedReadableEls = [];
       blockElMap.clear();
+      contentDocs = new Set<Document>([document]);
+      syncPageListeners(expanded());
     };
 
     const markExtractedElements = (elements: Map<string, Element>) => {
-      ensureHighlightStyles();
       clearHighlights();
       const nextEls: Element[] = [];
+      const nextDocs = new Set<Document>([document]);
       for (const el of elements.values()) {
-        el.classList.add('webreader-readable');
-        nextEls.push(el);
+        try {
+          const ownerDoc = el.ownerDocument ?? document;
+          nextDocs.add(ownerDoc);
+          ensureHighlightStyles(ownerDoc);
+          el.classList.add('webreader-readable');
+          nextEls.push(el);
+        } catch {
+          // Ignore detached elements.
+        }
       }
       blockElMap = elements;
       markedReadableEls = nextEls;
+      contentDocs = nextDocs;
+      syncPageListeners(expanded());
     };
 
     const highlightBlock = (blockId: string | null) => {
       // Never flash/re-scroll when STATE_UPDATED keeps the same active block.
       if (blockId === lastHighlightedBlockId) return;
       if (lastHighlightedEl) {
-        lastHighlightedEl.classList.remove('webreader-active');
+        try {
+          lastHighlightedEl.classList.remove('webreader-active');
+        } catch {
+          // Ignore detached elements.
+        }
         lastHighlightedEl = null;
       }
       lastHighlightedBlockId = blockId;
       if (!blockId) return;
-      const target =
-        blockElMap.get(blockId) ?? document.querySelector(`[${BLOCK_ATTR}="${CSS.escape(blockId)}"]`);
+      let target: Element | null = blockElMap.get(blockId) ?? null;
+      if (!target) {
+        const selector = `[${BLOCK_ATTR}="${CSS.escape(blockId)}"]`;
+        for (const targetDoc of contentDocs) {
+          try {
+            target = targetDoc.querySelector(selector);
+            if (target) break;
+          } catch {
+            // Ignore detached or navigated iframe documents.
+          }
+        }
+      }
       if (!target) return;
       target.classList.add('webreader-active');
       lastHighlightedEl = target;
@@ -193,6 +321,35 @@ export default defineContentScript({
       if (Date.now() - userScrolledAt > 4_000) {
         target.scrollIntoView({ behavior: 'smooth', block: 'center' });
       }
+    };
+
+    const teardown = () => {
+      if (tornDown) return;
+      tornDown = true;
+      if (pendingStartTimer !== null) {
+        clearTimeout(pendingStartTimer);
+        pendingStartTimer = null;
+      }
+      if (pendingClearTimer !== null) {
+        clearTimeout(pendingClearTimer);
+        pendingClearTimer = null;
+      }
+      unsubscribeSystemTheme();
+      try {
+        chrome.storage?.onChanged?.removeListener(onStorageChanged);
+      } catch {
+        // Ignore invalidated extension context.
+      }
+      try {
+        if (messageListener) {
+          chrome.runtime?.onMessage?.removeListener(messageListener);
+        }
+      } catch {
+        // Ignore invalidated extension context.
+      }
+      syncPageListeners(false);
+      clearHighlights();
+      uiHandle?.remove();
     };
 
     const ui = await createShadowRootUi(ctx, {
@@ -216,6 +373,10 @@ export default defineContentScript({
                 void preloadExtractor().catch(() => {});
               }}
               onExpandAndRead={() => {
+                if (!isExtensionContextValid()) {
+                  teardown();
+                  return;
+                }
                 closedAt = 0;
                 if (pendingClearTimer !== null) {
                   clearTimeout(pendingClearTimer);
@@ -231,19 +392,17 @@ export default defineContentScript({
                 if (pendingStartTimer !== null) clearTimeout(pendingStartTimer);
                 pendingStartTimer = setTimeout(() => {
                   pendingStartTimer = null;
-                  chrome.runtime
-                    .sendMessage({ type: 'START_READING' } satisfies RuntimeMessage)
-                    .catch(() => {});
+                  void sendRuntimeMessage({ type: 'START_READING' });
                 }, 370);
               }}
               onPlayPause={() => {
                 const status = snapshot().status;
                 if (status === 'playing' || status === 'loading') {
-                  chrome.runtime.sendMessage({ type: 'PAUSE_READING' } satisfies RuntimeMessage).catch(() => {});
+                  void sendRuntimeMessage({ type: 'PAUSE_READING' });
                 } else if (status === 'paused') {
-                  chrome.runtime.sendMessage({ type: 'RESUME_READING' } satisfies RuntimeMessage).catch(() => {});
+                  void sendRuntimeMessage({ type: 'RESUME_READING' });
                 } else {
-                  chrome.runtime.sendMessage({ type: 'START_READING' } satisfies RuntimeMessage).catch(() => {});
+                  void sendRuntimeMessage({ type: 'START_READING' });
                 }
               }}
               onStop={() => {
@@ -261,33 +420,25 @@ export default defineContentScript({
                   errorMessage: null,
                 }));
                 clearHighlights();
-                chrome.runtime.sendMessage({ type: 'STOP_READING' } satisfies RuntimeMessage).catch(() => {});
+                void sendRuntimeMessage({ type: 'STOP_READING' });
               }}
               onStep={(delta) => {
-                chrome.runtime.sendMessage({ type: 'STEP_PARAGRAPH', delta } satisfies RuntimeMessage).catch(() => {});
+                void sendRuntimeMessage({ type: 'STEP_PARAGRAPH', delta });
               }}
               onCycleRate={() => {
                 const idx = RATES.indexOf(rate());
                 const nextRate = RATES[(idx + 1) % RATES.length] ?? 1.0;
                 setRate(nextRate);
-                chrome.runtime
-                  .sendMessage({ type: 'SET_PLAYBACK_RATE', rate: nextRate } satisfies RuntimeMessage)
-                  .catch(() => {});
+                void sendRuntimeMessage({ type: 'SET_PLAYBACK_RATE', rate: nextRate });
               }}
               onOpenSidePanel={() => {
-                chrome.runtime
-                  .sendMessage({ type: 'OPEN_SIDEPANEL' } satisfies RuntimeMessage)
-                  .then((res: { ok?: boolean; error?: string } | undefined) => {
-                    if (res && !res.ok && res.error) {
-                      setSnapshot((prev) => ({ ...prev, errorMessage: res.error ?? null }));
-                    }
-                  })
-                  .catch((err) => {
-                    setSnapshot((prev) => ({
-                      ...prev,
-                      errorMessage: err instanceof Error ? err.message : String(err),
-                    }));
-                  });
+                void sendRuntimeMessage<{ ok?: boolean; error?: string }>({
+                  type: 'OPEN_SIDEPANEL',
+                }).then((res) => {
+                  if (res && !res.ok && res.error) {
+                    setSnapshot((prev) => ({ ...prev, errorMessage: res.error ?? null }));
+                  }
+                });
               }}
               onClose={() => {
                 closedAt = Date.now();
@@ -305,7 +456,7 @@ export default defineContentScript({
                   noticeMessage: null,
                   errorMessage: null,
                 }));
-                chrome.runtime.sendMessage({ type: 'STOP_READING' } satisfies RuntimeMessage).catch(() => {});
+                void sendRuntimeMessage({ type: 'STOP_READING' });
                 // Defer DOM class removal until after the 360ms morph collapse finishes so page style recalc never stutters.
                 if (pendingClearTimer !== null) clearTimeout(pendingClearTimer);
                 pendingClearTimer = setTimeout(() => {
@@ -322,6 +473,7 @@ export default defineContentScript({
         dispose?.();
       },
     });
+    uiHandle = ui;
     ui.mount();
 
     const onMessage = (
@@ -339,7 +491,7 @@ export default defineContentScript({
         // Reuse preloaded standalone extractor bundle when hovered, or load on demand.
         void preloadExtractor()
           .then((extractWithElements) => {
-            if (seqAtStart !== closeSeq) {
+            if (!extractWithElements || seqAtStart !== closeSeq) {
               sendResponse({ ok: false, aborted: true });
               return;
             }
@@ -385,18 +537,19 @@ export default defineContentScript({
       return false;
     };
 
-    chrome.runtime.onMessage.addListener(onMessage);
+    messageListener = onMessage;
+    if (isExtensionContextValid()) {
+      try {
+        chrome.runtime.onMessage.addListener(onMessage);
+      } catch {
+        teardown();
+        return;
+      }
+    } else {
+      teardown();
+      return;
+    }
 
-    ctx.onInvalidated(() => {
-      if (pendingStartTimer !== null) clearTimeout(pendingStartTimer);
-      if (pendingClearTimer !== null) clearTimeout(pendingClearTimer);
-      unsubscribeSystemTheme();
-      chrome.storage?.onChanged?.removeListener(onStorageChanged);
-      chrome.runtime.onMessage.removeListener(onMessage);
-      window.removeEventListener('wheel', onUserScroll);
-      document.removeEventListener('click', onDocumentClick);
-      clearHighlights();
-      ui.remove();
-    });
+    ctx.onInvalidated(teardown);
   },
 });

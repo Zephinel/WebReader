@@ -17,7 +17,6 @@ import {
   getExtensionIconSrc,
   resolveTheme,
   subscribeSystemTheme,
-  syncToolbarTheme,
 } from '../../src/shared/theme';
 import { EmptyArticle } from './EmptyArticle';
 import type {
@@ -260,10 +259,6 @@ export function App() {
     () => resolvedTheme(),
     (theme) => {
       applyDocumentTheme(theme);
-      // Defer toolbar icon IPC until after Chrome's Side Panel slide-open animation completes
-      // so browser toolbar icon decoding never drops open-animation frames.
-      const timer = setTimeout(() => syncToolbarTheme(theme), 320);
-      return () => clearTimeout(timer);
     },
   );
 

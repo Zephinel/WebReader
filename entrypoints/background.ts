@@ -16,13 +16,11 @@ import {
   withNotice,
 } from '../src/shared/state-transitions';
 import { loadSettings, saveSettings } from '../src/shared/storage';
-import { ICON_PATHS_BY_THEME } from '../src/shared/theme';
 import type {
   ActiveNotice,
   PlaybackSnapshot,
   PlaybackTick,
   ReadableDocument,
-  ResolvedTheme,
   RuntimeMessage,
   WebReaderSettings,
 } from '../src/shared/types';
@@ -32,8 +30,6 @@ import { testSidecarConnection } from '../src/tts/openai-sidecar-provider';
 const OFFSCREEN_URL = '/offscreen.html';
 const SESSION_META_KEY = 'webreader_session_meta_v2';
 const SESSION_TAB_PREFIX = 'webreader_tab_';
-const RESOLVED_THEME_STORE_KEY = 'webreader_resolved_theme_v1';
-const SYSTEM_THEME_READ_KEY = 'webreader_system_theme_read_v1';
 
 function tabSessionKey(tabId: number): string {
   return `${SESSION_TAB_PREFIX}${tabId}`;
@@ -58,9 +54,6 @@ export default defineBackground(() => {
   let metaDirty = false;
   let activeTabId: number | null = null;
   let offscreenCreating: Promise<void> | null = null;
-  let offscreenClosing: Promise<void> | null = null;
-  /** True once anything other than the startup theme check has asked for the offscreen document. */
-  let offscreenNeeded = false;
   let metaHydrated = false;
   let rerouteTimer: ReturnType<typeof setTimeout> | null = null;
   let persistTimer: ReturnType<typeof setTimeout> | null = null;
@@ -177,7 +170,7 @@ export default defineBackground(() => {
   }
 
   async function persistDirtySessionState(): Promise<void> {
-    if (!chrome.storage?.session) return;
+    if (typeof chrome === 'undefined' || !chrome.storage?.session) return;
     const payload: Record<string, unknown> = {};
     if (metaDirty) {
       metaDirty = false;
@@ -225,10 +218,8 @@ export default defineBackground(() => {
     return contexts.length > 0;
   }
 
-  async function ensureOffscreenDocument(forThemeCheck = false): Promise<void> {
+  async function ensureOffscreenDocument(): Promise<void> {
     if (!chrome.offscreen) return;
-    if (!forThemeCheck) offscreenNeeded = true;
-    if (offscreenClosing) await offscreenClosing;
     if (await hasOffscreenDocument()) return;
 
     if (!offscreenCreating) {
@@ -238,9 +229,8 @@ export default defineBackground(() => {
           reasons: [
             chrome.offscreen.Reason.AUDIO_PLAYBACK,
             chrome.offscreen.Reason.WORKERS,
-            chrome.offscreen.Reason.MATCH_MEDIA,
           ],
-          justification: 'Run local/on-device TTS inference, stream Web Audio playback and read the system theme.',
+          justification: 'Run local/on-device TTS inference and stream Web Audio playback.',
         })
         .finally(() => {
           offscreenCreating = null;
@@ -616,76 +606,6 @@ export default defineBackground(() => {
     return tab?.id ?? null;
   }
 
-  let lastAppliedToolbarTheme: ResolvedTheme | null = null;
-
-  async function applyToolbarIcon(theme: ResolvedTheme): Promise<void> {
-    if (lastAppliedToolbarTheme === theme) return;
-    lastAppliedToolbarTheme = theme;
-    try {
-      await chrome.action?.setIcon?.({ path: ICON_PATHS_BY_THEME[theme] });
-    } catch {
-      // Ignore setIcon errors in unsupported contexts or before icons are ready.
-    }
-    try {
-      // Kept across browser restarts, because Chrome goes back to the manifest icon each time.
-      await chrome.storage?.local?.set?.({ [RESOLVED_THEME_STORE_KEY]: theme });
-    } catch {
-      // Ignore storage errors.
-    }
-  }
-
-  /**
-   * Reads the system theme in the offscreen document, because a Service Worker has no `matchMedia`.
-   * Runs once per browser session and closes the document again unless something else needs it.
-   */
-  async function readSystemThemeOnce(): Promise<ResolvedTheme | null> {
-    const done = await chrome.storage.session.get(SYSTEM_THEME_READ_KEY);
-    if (done[SYSTEM_THEME_READ_KEY] || !chrome.offscreen) return null;
-    const alreadyOpen = await hasOffscreenDocument();
-    await ensureOffscreenDocument(true);
-    const res = (await chrome.runtime.sendMessage({
-      type: 'OFFSCREEN_GET_SYSTEM_THEME',
-    } satisfies RuntimeMessage)) as { theme?: ResolvedTheme } | undefined;
-    if (!alreadyOpen && !offscreenNeeded) {
-      offscreenClosing = chrome.offscreen
-        .closeDocument()
-        .catch(() => {})
-        .finally(() => {
-          offscreenClosing = null;
-        });
-    }
-    if (!res?.theme) return null;
-    await chrome.storage.session.set({ [SYSTEM_THEME_READ_KEY]: true });
-    return res.theme;
-  }
-
-  // Chrome starts this worker on browser start, install and reload only if these have a listener.
-  // The icon itself is set below, on every start of the worker.
-  chrome.runtime.onStartup.addListener(() => {});
-  chrome.runtime.onInstalled.addListener(() => {});
-
-  // Restore the toolbar icon from the chosen or last seen theme, then correct it from the system.
-  void (async () => {
-    try {
-      const settings = await loadSettings();
-      if (settings.theme === 'light' || settings.theme === 'dark') {
-        await applyToolbarIcon(settings.theme);
-        return;
-      }
-      const cached = await chrome.storage?.local?.get?.(RESOLVED_THEME_STORE_KEY);
-      const savedTheme = cached?.[RESOLVED_THEME_STORE_KEY] as ResolvedTheme | undefined;
-      if (savedTheme === 'light' || savedTheme === 'dark') {
-        await applyToolbarIcon(savedTheme);
-      }
-      const systemTheme = await readSystemThemeOnce();
-      if (systemTheme && (await loadSettings()).theme === 'system') {
-        await applyToolbarIcon(systemTheme);
-      }
-    } catch {
-      // Ignore startup icon sync errors.
-    }
-  })();
-
   // Toolbar icon click directly opens/toggles the Chrome Side Panel (D-9).
   void chrome.sidePanel?.setPanelBehavior?.({ openPanelOnActionClick: true }).catch(() => {});
 
@@ -908,22 +828,9 @@ export default defineBackground(() => {
           return { ok: true, settings };
         }
 
-        case 'SYNC_RESOLVED_THEME': {
-          const settings = await loadSettings();
-          const effective: ResolvedTheme =
-            settings.theme === 'light' || settings.theme === 'dark'
-              ? settings.theme
-              : rawMessage.theme;
-          await applyToolbarIcon(effective);
-          return { ok: true };
-        }
-
         case 'UPDATE_SETTINGS': {
           const prev = await loadSettings();
           const settings: WebReaderSettings = await saveSettings(rawMessage.patch);
-          if (settings.theme === 'light' || settings.theme === 'dark') {
-            await applyToolbarIcon(settings.theme);
-          }
           const locale = resolveUiLocale(settings.language);
           const m = getMessages(locale);
           const engineChanged = didEngineConfigChange(prev, settings);
