@@ -73,7 +73,7 @@ function describeBackend(engine: TtsProviderId): string | null {
       return 'WASM';
     case 'kokoro':
       if (lastKokoroBackend === 'webgpu-fp32') return 'WebGPU';
-      if (lastKokoroBackend === 'wasm-q8') return 'WASM';
+      if (lastKokoroBackend === 'wasm-fp32') return 'WASM';
       return currentSettings.localModels.kokoroDevice === 'wasm' ? 'WASM' : 'WebGPU';
     case 'sidecar': {
       const m = currentSettings.sidecar.model.toLowerCase();

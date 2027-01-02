@@ -62,7 +62,7 @@ const VOICE_MODE_INFO: Record<TtsRoutingMode, BilingualModelInfo> = {
       summary: '开源 82M 参数多语种神经网络语音模型，在浏览器内直接合成高自然度中英双语。',
       highlights: [
         '原生支持中文、英文与中英混排技术文章，英文自动切美式音色',
-        '优先使用 WebGPU (FP32, ~324 MB) 加速，兼容 WASM CPU (Q8, ~121 MB)',
+        '下载约 324 MB，优先使用 WebGPU 加速；没有 WebGPU 时用 CPU，合成较慢',
         '下载后完全离线运行，可在高级设置中随时清理缓存',
       ],
     },
@@ -72,7 +72,7 @@ const VOICE_MODE_INFO: Record<TtsRoutingMode, BilingualModelInfo> = {
       summary: 'Open-weight 82M neural speech model running inside your browser for natural English and Chinese reading.',
       highlights: [
         'Great for English, Chinese, and code-switched technical articles',
-        'Accelerates via WebGPU (FP32, ~324 MB) with WASM CPU (Q8, ~121 MB) fallback',
+        '~324 MB download, accelerated by WebGPU. Without WebGPU, it runs on the CPU and is slower',
         'Runs 100% offline after download; cache can be cleared anytime in Advanced',
       ],
     },

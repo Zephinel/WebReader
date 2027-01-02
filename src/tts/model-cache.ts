@@ -455,8 +455,9 @@ export async function clearCacheApiEntries(
 
 const MILI_YOMI_FILE = 'mili-yomi-zh-q4_1.gguf';
 const MILI_ESTIMATED_BYTES = 7_023_776;
-const KOKORO_FP32_BYTES = 339_369_442;
-const KOKORO_Q8_BYTES = 127_356_597;
+const KOKORO_BYTES = 339_369_442;
+/** The one weight file that both WebGPU and WASM use (D-19). */
+export const KOKORO_WEIGHT_FILE = 'Kokoro-82M-v1.1-zh-ONNX/resolve/main/onnx/model.onnx';
 
 /**
  * Lightweight, zero-WASM inspection of local on-device model caches directly from
@@ -477,14 +478,9 @@ export async function inspectLocalModelStatuses(
     }
   }
 
-  const kokoroFragment = useWebGpu
-    ? 'Kokoro-82M-v1.1-zh-ONNX/resolve/main/onnx/model.onnx'
-    : 'Kokoro-82M-v1.1-zh-ONNX/resolve/main/onnx/model_quantized.onnx';
-  const kokoroEstimated = useWebGpu ? KOKORO_FP32_BYTES : KOKORO_Q8_BYTES;
-
   const [miliItems, tfCache, voicesCache] = await Promise.all([
     store.list().catch(() => []),
-    measureCacheApiBytes(TRANSFORMERS_CACHE, 'Kokoro-82M-v1.1-zh-ONNX', kokoroFragment),
+    measureCacheApiBytes(TRANSFORMERS_CACHE, 'Kokoro-82M-v1.1-zh-ONNX', KOKORO_WEIGHT_FILE),
     measureCacheApiBytes(KOKORO_VOICES_CACHE),
   ]);
 
@@ -520,8 +516,8 @@ export async function inspectLocalModelStatuses(
       status: kokoroReady ? 'ready' : 'not-downloaded',
       progress: kokoroReady ? 1 : 0,
       cachedBytes: kokoroBytes,
-      estimatedBytes: kokoroEstimated,
-      backend: kokoroReady ? (useWebGpu ? 'webgpu-fp32' : 'wasm-q8') : undefined,
+      estimatedBytes: KOKORO_BYTES,
+      backend: kokoroReady ? (useWebGpu ? 'webgpu-fp32' : 'wasm-fp32') : undefined,
       errorMessage: null,
     },
   };

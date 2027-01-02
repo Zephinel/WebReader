@@ -7,6 +7,7 @@ import type {
   UiLocale,
 } from '../shared/types';
 import {
+  KOKORO_WEIGHT_FILE,
   clearCacheApiEntries,
   KOKORO_VOICES_CACHE,
   measureCacheApiBytes,
@@ -16,8 +17,7 @@ import type { AudioPayload, SynthesizeOptions, TtsProvider } from './provider';
 
 const KOKORO_MODEL_ID = 'onnx-community/Kokoro-82M-v1.1-zh-ONNX';
 const KOKORO_VOICE_PATH = `https://huggingface.co/${KOKORO_MODEL_ID}/resolve/main/voices`;
-const KOKORO_FP32_ESTIMATED_BYTES = 339_369_442;
-const KOKORO_Q8_ESTIMATED_BYTES = 127_356_597;
+const KOKORO_ESTIMATED_BYTES = 339_369_442;
 
 export { KOKORO_VOICES } from '../shared/catalog';
 
@@ -90,11 +90,11 @@ async function detectWebGpuAvailable(): Promise<boolean> {
 
 /**
  * Browser on-device mixed Chinese-English TTS powered by `@uzen/kokoro-js`
- * (`onnx-community/Kokoro-82M-v1.1-zh-ONNX`, WebGPU FP32 with WASM Q8 fallback) (D-4).
+ * (`onnx-community/Kokoro-82M-v1.1-zh-ONNX`, FP32 on WebGPU or WASM) (D-4, D-19).
  *
- * - Uses `fp32` on WebGPU (recommended by `@uzen/kokoro-js`). This avoids WebGPU `fp16` iSTFT
- *   `atan2` underflow into `NaN`/silence.
- * - Automatically validates PCM output and falls back to `wasm` (`q8`) if a GPU driver
+ * - Uses the same `fp32` weights on both backends. The smaller `q8` and `fp16` weights return
+ *   `NaN` waveforms on WASM, and `fp16` does on WebGPU too (D-19).
+ * - Automatically validates PCM output and falls back to `wasm` if a GPU driver
  *   produces `NaN` or silent waveforms.
  * - ONNX Runtime WASM binaries are loaded from local extension assets (`/ort/`) to
  *   satisfy Chrome MV3 CSP (`script-src 'self' 'wasm-unsafe-eval'`).
@@ -107,19 +107,19 @@ export class KokoroBrowserProvider implements TtsProvider {
   private getConfig: () => LocalModelsConfig;
   private ortBaseUrl?: string;
   private tts: KokoroInstance | null = null;
-  private activeBackend: 'webgpu-fp32' | 'wasm-q8' | undefined;
+  private activeBackend: 'webgpu-fp32' | 'wasm-fp32' | undefined;
   private loadedDevicePref: KokoroDevicePreference | null = null;
   private forceWasmFallback = false;
   private loadPromise: Promise<KokoroInstance> | null = null;
   private downloadPromise: Promise<LocalModelStatus> | null = null;
-  private cachedMetrics: { key: string; bytes: number; hasTargetWeight: boolean } | null = null;
+  private cachedMetrics: { bytes: number; hasTargetWeight: boolean } | null = null;
   private currentStatus: LocalModelStatus = {
     id: 'kokoro',
     label: 'Kokoro-82M-v1.1-zh（中英混排）',
     status: 'not-downloaded',
     progress: 0,
     cachedBytes: 0,
-    estimatedBytes: KOKORO_FP32_ESTIMATED_BYTES,
+    estimatedBytes: KOKORO_ESTIMATED_BYTES,
     backend: undefined,
     errorMessage: null,
   };
@@ -132,59 +132,28 @@ export class KokoroBrowserProvider implements TtsProvider {
     this.ortBaseUrl = options?.ortBaseUrl;
   }
 
-  private async resolveTargetVariant(): Promise<{
-    useWebGpu: boolean;
-    targetFileFragment: string;
-    estimatedBytes: number;
-  }> {
-    const pref = this.getConfig().kokoroDevice;
-    const useWebGpu =
-      !this.forceWasmFallback && pref !== 'wasm' && (await detectWebGpuAvailable());
-    return useWebGpu
-      ? {
-          useWebGpu: true,
-          targetFileFragment: 'Kokoro-82M-v1.1-zh-ONNX/resolve/main/onnx/model.onnx',
-          estimatedBytes: KOKORO_FP32_ESTIMATED_BYTES,
-        }
-      : {
-          useWebGpu: false,
-          targetFileFragment: 'Kokoro-82M-v1.1-zh-ONNX/resolve/main/onnx/model_quantized.onnx',
-          estimatedBytes: KOKORO_Q8_ESTIMATED_BYTES,
-        };
+  private async usesWebGpu(): Promise<boolean> {
+    return (
+      !this.forceWasmFallback &&
+      this.getConfig().kokoroDevice !== 'wasm' &&
+      (await detectWebGpuAvailable())
+    );
   }
 
   private async measureCachedBytes(force = false): Promise<{
     bytes: number;
     hasTargetWeight: boolean;
-    estimatedBytes: number;
   }> {
-    const target = await this.resolveTargetVariant();
-    if (!force && this.cachedMetrics && this.cachedMetrics.key === target.targetFileFragment) {
-      return {
-        bytes: this.cachedMetrics.bytes,
-        hasTargetWeight: this.cachedMetrics.hasTargetWeight,
-        estimatedBytes: target.estimatedBytes,
-      };
-    }
+    if (!force && this.cachedMetrics) return this.cachedMetrics;
     const [tf, voices] = await Promise.all([
-      measureCacheApiBytes(
-        TRANSFORMERS_CACHE,
-        'Kokoro-82M-v1.1-zh-ONNX',
-        target.targetFileFragment,
-      ),
+      measureCacheApiBytes(TRANSFORMERS_CACHE, 'Kokoro-82M-v1.1-zh-ONNX', KOKORO_WEIGHT_FILE),
       measureCacheApiBytes(KOKORO_VOICES_CACHE),
     ]);
-    const bytes = tf.bytes + voices.bytes;
     this.cachedMetrics = {
-      key: target.targetFileFragment,
-      bytes,
+      bytes: tf.bytes + voices.bytes,
       hasTargetWeight: tf.hasRequiredFragment,
     };
-    return {
-      bytes,
-      hasTargetWeight: tf.hasRequiredFragment,
-      estimatedBytes: target.estimatedBytes,
-    };
+    return this.cachedMetrics;
   }
 
   async isReady(): Promise<boolean> {
@@ -198,7 +167,7 @@ export class KokoroBrowserProvider implements TtsProvider {
     if (this.currentStatus.status === 'downloading') {
       return { ...this.currentStatus };
     }
-    const { bytes, hasTargetWeight, estimatedBytes } = await this.measureCachedBytes();
+    const { bytes, hasTargetWeight } = await this.measureCachedBytes();
     const pref = this.getConfig().kokoroDevice;
     const ready = (Boolean(this.tts) && this.loadedDevicePref === pref) || hasTargetWeight;
     this.currentStatus = {
@@ -206,8 +175,9 @@ export class KokoroBrowserProvider implements TtsProvider {
       status: ready ? 'ready' : this.currentStatus.status === 'error' ? 'error' : 'not-downloaded',
       progress: ready ? 1 : 0,
       cachedBytes: bytes,
-      estimatedBytes,
-      backend: this.activeBackend ?? (ready ? (estimatedBytes > 200_000_000 ? 'webgpu-fp32' : 'wasm-q8') : undefined),
+      backend:
+        this.activeBackend ??
+        (ready ? ((await this.usesWebGpu()) ? 'webgpu-fp32' : 'wasm-fp32') : undefined),
     };
     return { ...this.currentStatus };
   }
@@ -234,6 +204,9 @@ export class KokoroBrowserProvider implements TtsProvider {
       // and Cache API skipping `chrome-extension://` ORT assets) so chrome://extensions stays clean.
       transformersEnv.logLevel = LogLevel.ERROR;
       env.allowLocalModels = false;
+      // The cache loads ONNX Runtime from a `blob:` URL, which the extension's script policy blocks.
+      // The files are bundled, so there is nothing to cache.
+      transformersEnv.useWasmCache = false;
 
       const ortBase =
         this.ortBaseUrl ??
@@ -281,26 +254,20 @@ export class KokoroBrowserProvider implements TtsProvider {
 
       const attempts: Array<{
         device: 'webgpu' | 'wasm';
-        dtype: 'fp32' | 'q8';
-        label: 'webgpu-fp32' | 'wasm-q8';
+        label: 'webgpu-fp32' | 'wasm-fp32';
       }> = webgpuAvailable
         ? [
-            { device: 'webgpu', dtype: 'fp32', label: 'webgpu-fp32' },
-            { device: 'wasm', dtype: 'q8', label: 'wasm-q8' },
+            { device: 'webgpu', label: 'webgpu-fp32' },
+            { device: 'wasm', label: 'wasm-fp32' },
           ]
-        : [{ device: 'wasm', dtype: 'q8', label: 'wasm-q8' }];
+        : [{ device: 'wasm', label: 'wasm-fp32' }];
 
       let lastError: unknown;
       for (const attempt of attempts) {
         try {
-          this.currentStatus = {
-            ...this.currentStatus,
-            estimatedBytes:
-              attempt.dtype === 'fp32' ? KOKORO_FP32_ESTIMATED_BYTES : KOKORO_Q8_ESTIMATED_BYTES,
-          };
           const instance = await KokoroTTS.from_pretrained(KOKORO_MODEL_ID, {
             device: attempt.device,
-            dtype: attempt.dtype,
+            dtype: 'fp32',
             voicePath: KOKORO_VOICE_PATH,
             progress_callback: handleProgress as unknown as Parameters<
               typeof KokoroTTS.from_pretrained
@@ -367,24 +334,22 @@ export class KokoroBrowserProvider implements TtsProvider {
           }
         }
 
-        const { bytes, estimatedBytes } = await this.measureCachedBytes(true);
+        const { bytes } = await this.measureCachedBytes(true);
         emit({
           status: 'ready',
           progress: 1,
           cachedBytes: bytes,
-          estimatedBytes,
           backend: this.activeBackend,
           errorMessage: null,
         });
         return { ...this.currentStatus };
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
-        const { bytes, estimatedBytes } = await this.measureCachedBytes(true);
+        const { bytes } = await this.measureCachedBytes(true);
         emit({
           status: 'error',
           progress: 0,
           cachedBytes: bytes,
-          estimatedBytes,
           errorMessage: message,
         });
         return { ...this.currentStatus };
@@ -405,13 +370,11 @@ export class KokoroBrowserProvider implements TtsProvider {
       clearCacheApiEntries(KOKORO_VOICES_CACHE),
     ]);
     this.activeBackend = undefined;
-    const target = await this.resolveTargetVariant();
     this.currentStatus = {
       ...this.currentStatus,
       status: 'not-downloaded',
       progress: 0,
       cachedBytes: 0,
-      estimatedBytes: target.estimatedBytes,
       backend: undefined,
       errorMessage: null,
     };
@@ -462,10 +425,10 @@ export class KokoroBrowserProvider implements TtsProvider {
 
     let checked = validateAndSanitizePcm(generated.samples);
 
-    // If WebGPU driver produced NaN or silence, automatically fall back to WASM Q8 and retry once.
+    // If WebGPU driver produced NaN or silence, automatically fall back to WASM and retry once.
     if (!checked.valid && this.activeBackend === 'webgpu-fp32' && pref !== 'webgpu') {
       console.warn(
-        `[WebReader] Kokoro WebGPU output invalid (${checked.reason}); falling back to WASM Q8.`,
+        `[WebReader] Kokoro WebGPU output invalid (${checked.reason}); falling back to WASM.`,
       );
       this.forceWasmFallback = true;
       await this.dispose();

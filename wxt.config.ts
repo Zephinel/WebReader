@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { defineConfig } from 'wxt';
 import solidPlugin from '@solidjs/vite-plugin';
@@ -9,6 +9,19 @@ const ORT_ASSETS = [
   'ort-wasm-simd-threaded.asyncify.mjs',
   'ort-wasm-simd-threaded.asyncify.wasm',
 ];
+
+/**
+ * Transformers.js falls back to ONNX Runtime code on a CDN. The Chrome Web Store rejects a package that
+ * names remote code, even when it never loads it, so the fallback points at the bundled files instead.
+ */
+const ORT_CDN = /https:\/\/cdn\.jsdelivr\.net\/npm\/onnxruntime-web@\$\{[^}]+\}\/dist\//g;
+
+const bundledOrtFallback = () => ({
+  name: 'bundled-ort-fallback',
+  transform(code: string) {
+    return code.includes('cdn.jsdelivr.net') ? { code: code.replace(ORT_CDN, '/ort/'), map: null } : null;
+  },
+});
 
 export default defineConfig({
   hooks: {
@@ -21,10 +34,16 @@ export default defineConfig({
           copyFileSync(src, resolve(targetDir, file));
         }
       }
+      for (const file of readdirSync(wxt.config.outDir, { recursive: true, encoding: 'utf8' })) {
+        if (/\.m?js$/.test(file) && readFileSync(resolve(wxt.config.outDir, file), 'utf8').includes('cdn.jsdelivr.net')) {
+          throw new Error(`${file} names remote code on cdn.jsdelivr.net, which the Chrome Web Store rejects`);
+        }
+      }
     },
   },
   vite: () => ({
-    plugins: [solidPlugin(), tailwindcss()],
+    plugins: [solidPlugin(), tailwindcss(), bundledOrtFallback()],
+    worker: { plugins: () => [bundledOrtFallback()] },
     resolve: {
       alias: {
         path: resolve('src/shims/empty.ts'),

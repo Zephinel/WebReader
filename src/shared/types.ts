@@ -148,7 +148,7 @@ export interface LocalModelStatus {
   cachedBytes: number;
   /** Estimated total bytes to download */
   estimatedBytes: number;
-  /** Active runtime backend once initialized (e.g. 'wasm-simd', 'webgpu-fp32', 'wasm-q8') */
+  /** Active runtime backend once initialized (e.g. 'wasm-simd', 'webgpu-fp32', 'wasm-fp32') */
   backend?: string;
   errorMessage?: string | null;
 }
