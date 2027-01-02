@@ -1,6 +1,6 @@
 {
   "extName": {
-    "message": "WebReader"
+    "message": "WebReader：网页正文朗读"
   },
   "extDescription": {
     "message": "提取网页正文并朗读，支持离线语音、本机加速与可选云端 TTS。"

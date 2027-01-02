@@ -43,7 +43,7 @@ npm run build
 | --- | --- | --- |
 | **智能自动**（默认） | 你的电脑 | 无，自动选用已就绪的最佳本地语音 |
 | **离线中文** | 浏览器 | 下载约 7 MB |
-| **离线双语** | 浏览器 | 有 WebGPU 时下载 324 MB，没有时约 121 MB |
+| **离线双语** | 浏览器 | 下载 324 MB，有 WebGPU 时最快 |
 | **本机加速** | 本机服务 | 见下文 |
 | **云端 TTS** | 你选的服务商 | 需要 API Key，智能自动不会使用 |
 | **系统语音** | 你的电脑 | 需要有本机系统语音 |
@@ -77,7 +77,7 @@ docker run --gpus all -p 127.0.0.1:8880:8880 ghcr.io/remsky/kokoro-fastapi-gpu:l
 - 离线语音从 Hugging Face 下载，可以在**高级设置与缓存**里删除。
 - API Key 只保存在浏览器本地，切换服务商时会清空。
 
-详见[隐私与数据边界](docs/product.md#privacy-and-data-boundaries)（英文）。
+发送什么、发给谁，见[隐私政策](PRIVACY.md#webreader-隐私政策)。详见[隐私与数据边界](docs/product.md#privacy-and-data-boundaries)（英文）。
 
 ## 开发
 
@@ -100,4 +100,6 @@ docker run --gpus all -p 127.0.0.1:8880:8880 ghcr.io/remsky/kokoro-fastapi-gpu:l
 
 ## 许可证
 
-[MIT](LICENSE)。内置的 `mili_web` 运行时来自 [mili-tts](https://github.com/kevinzhow/mili-tts)，使用 Apache-2.0 许可证（[声明](public/mili/NOTICE.txt)）。
+本仓库的代码使用 [MIT 许可证](LICENSE)，其中 `mili_web` 运行时来自 [mili-tts](https://github.com/kevinzhow/mili-tts)，使用 Apache-2.0 许可证（[声明](public/mili/NOTICE.txt)）。
+
+构建出的扩展还包含其他开源软件，其中 [eSpeak NG](https://github.com/espeak-ng/espeak-ng) 使用 GPL-3.0-or-later。扩展里的 `THIRD-PARTY-NOTICES.txt` 列出了各部分及其许可证。

@@ -333,3 +333,21 @@ Settles what gardening audit #6 left open, as the owner decided (D-18). Smart Au
 - Added three tests in `tests/platform-sidecar.test.ts`: nothing is sent to seven addresses that are not accepted, a change of address takes effect at once, and four spellings of this computer still work. The first two failed against the earlier code.
 
 Ran `npm run test` (16 files / 84 tests passed), `npm run typecheck`, `npm run build`, `npx --no-install docaxioms impact` and `npx --no-install docaxioms check --require-base` (all exited 0). Not run: a live browser with the loaded extension.
+
+## 2027-01-02 — Chrome Web Store material, and Offline Bilingual works again
+
+So that the owner can submit version 0.1.0, prepared everything that the dashboard asks for. To take the screenshots, the packaged ZIP ran for the first time in real Chrome (headless, macOS, muted), and that showed two problems in the package.
+
+- **Material:** `store/` holds the listing in English and Chinese, the answers for the privacy tab, the test instructions, ten screenshots, two promo tiles and the store icon. `PRIVACY.md` is the privacy policy that the store requires. The screenshots show the real interface on a made-up site. A stand-in for a local Ollama server gave the AI Filter answers.
+- **Offline Bilingual never loaded in the extension:** Transformers.js loads ONNX Runtime from a `blob:` URL, which the extension's script policy blocks. The model showed as ready, and reading fell back to System Voice. `src/tts/kokoro-browser-provider.ts` turns that cache off. With WebGPU, it now reads aloud.
+- **Remote code:** Transformers.js named a CDN address for ONNX Runtime. It was never used, but the store rejects packages for it. `wxt.config.ts` points it at the bundled files and fails the build if the CDN is named.
+
+The owner then settled five things that this work had found (D-19 to D-23):
+
+- **Offline Bilingual without WebGPU (D-19):** the `q8` model returned a corrupted waveform (`fp16` too), so both backends now use the one `fp32` file. Without WebGPU it now reads aloud.
+- **Agreement before sending (D-20):** nothing in Settings said that page text goes to the cloud service. It now names what is sent and to which host, and `src/shared/endpoint.ts` stops every request with page text until the user agreed to that host.
+- **Unencrypted addresses (D-21):** a custom address could be an `http://` address of another computer. The same module now refuses it for Cloud TTS and AI Filter, and Settings explains it with an illustration. DashScope's `http://` audio links are fetched over HTTPS.
+- **Name (D-22):** the store name says what the extension does, because another extension there is called WebReader.
+- **Licences (D-23):** the build collects the licence of every bundled part, including eSpeak NG under the GPL, and fails when one is missing.
+
+Ran the package in headless Chrome: offline Chinese, Offline Bilingual with and without WebGPU, the Side Panel, AI Filter, both themes, the agreement and the refused address. Ran `npm run test` (17 files / 95 tests passed), `npm run typecheck`, `npm run zip` and `npx --no-install docaxioms check --require-base` (all exited 0). Not run: System Voice, real cloud services, other browsers, Windows and Linux.

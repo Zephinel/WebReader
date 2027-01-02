@@ -4,11 +4,11 @@ This card says what is active, what is next and what is not verified. The [log](
 
 ## Active
 
-Nothing.
+Preparing version 0.1.0 for the Chrome Web Store with the [store listing](store/listing.md) and the [privacy policy](PRIVACY.md). Nothing is submitted.
 
 ## Next
 
-Choose the next post-MVP feature or release milestone (e.g., keyboard shortcuts or selection reading).
+The owner submits version 0.1.0 in the Developer Dashboard, as the [store listing](store/listing.md) says.
 
 ## Not verified
 

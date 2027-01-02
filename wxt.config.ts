@@ -1,8 +1,9 @@
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { defineConfig } from 'wxt';
 import solidPlugin from '@solidjs/vite-plugin';
 import tailwindcss from '@tailwindcss/vite';
+import { buildThirdPartyNotices, recordBundledPackages } from './scripts/third-party-notices';
 
 const ORT_DIST_DIR = resolve('node_modules/onnxruntime-web/dist');
 const ORT_ASSETS = [
@@ -34,6 +35,7 @@ export default defineConfig({
           copyFileSync(src, resolve(targetDir, file));
         }
       }
+      writeFileSync(resolve(wxt.config.outDir, 'THIRD-PARTY-NOTICES.txt'), buildThirdPartyNotices());
       for (const file of readdirSync(wxt.config.outDir, { recursive: true, encoding: 'utf8' })) {
         if (/\.m?js$/.test(file) && readFileSync(resolve(wxt.config.outDir, file), 'utf8').includes('cdn.jsdelivr.net')) {
           throw new Error(`${file} names remote code on cdn.jsdelivr.net, which the Chrome Web Store rejects`);
@@ -42,8 +44,8 @@ export default defineConfig({
     },
   },
   vite: () => ({
-    plugins: [solidPlugin(), tailwindcss(), bundledOrtFallback()],
-    worker: { plugins: () => [bundledOrtFallback()] },
+    plugins: [solidPlugin(), tailwindcss(), bundledOrtFallback(), recordBundledPackages()],
+    worker: { plugins: () => [bundledOrtFallback(), recordBundledPackages()] },
     resolve: {
       alias: {
         path: resolve('src/shims/empty.ts'),
@@ -57,6 +59,7 @@ export default defineConfig({
   manifest: {
     default_locale: 'en',
     name: '__MSG_extName__',
+    short_name: 'WebReader',
     description: '__MSG_extDescription__',
     permissions: ['activeTab', 'scripting', 'sidePanel', 'offscreen', 'storage'],
     host_permissions: [

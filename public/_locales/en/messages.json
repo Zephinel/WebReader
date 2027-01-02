@@ -1,6 +1,6 @@
 {
   "extName": {
-    "message": "WebReader"
+    "message": "WebReader: Listen to Articles"
   },
   "extDescription": {
     "message": "Extract and read web articles aloud with offline voices, local acceleration, and optional Cloud TTS."

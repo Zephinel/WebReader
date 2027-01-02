@@ -14,7 +14,7 @@ During active development, do not add backward-compatibility shims or automatic 
 
 ## Licence
 
-WebReader is released under the [MIT licence](../LICENSE) (D-16). Bundled and downloaded third-party code and models keep their own licences.
+WebReader is released under the [MIT licence](../LICENSE) (D-16). Bundled and downloaded third-party code and models keep their own licences. Every package contains `THIRD-PARTY-NOTICES.txt` with the licence of each bundled part, including eSpeak NG under GPL-3.0-or-later, and the store description says so too (D-23). The build writes that file from what it bundles, takes missing texts from `licences/`, and fails when a text is missing.
 
 ## Protecting the axioms
 

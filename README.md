@@ -43,7 +43,7 @@ Reading starts with System Voice, with no download. For a more natural voice, op
 | --- | --- | --- |
 | **Smart Auto** (default) | Your computer | None. Uses the best local voice that is ready |
 | **Offline Chinese** | Browser | ~7 MB download |
-| **Offline Bilingual** | Browser | 324 MB download with WebGPU, ~121 MB without |
+| **Offline Bilingual** | Browser | 324 MB download. Fastest with WebGPU |
 | **Local Acceleration** | Local server | See below |
 | **Cloud TTS** | Your provider | API key. Never used by Smart Auto |
 | **System Voice** | Your computer | An on-device system voice |
@@ -77,7 +77,7 @@ Without an NVIDIA GPU, remove `--gpus all` and use `kokoro-fastapi-cpu`. On Wind
 - Offline voices are downloaded from Hugging Face, and you can delete them under **Advanced & Cache**.
 - API keys stay in the browser's local storage, and switching the provider clears them.
 
-See [Privacy and data boundaries](docs/product.md#privacy-and-data-boundaries) for details.
+See the [privacy policy](PRIVACY.md) for what is sent and to whom, and [Privacy and data boundaries](docs/product.md#privacy-and-data-boundaries) for details.
 
 ## Development
 
@@ -100,4 +100,6 @@ Coding agents start with [`AGENTS.md`](AGENTS.md). Report a problem in [Issues](
 
 ## Licence
 
-[MIT](LICENSE). The bundled `mili_web` runtime is from [mili-tts](https://github.com/kevinzhow/mili-tts) under Apache-2.0 ([notice](public/mili/NOTICE.txt)).
+The code in this repository is under the [MIT licence](LICENSE), except the `mili_web` runtime from [mili-tts](https://github.com/kevinzhow/mili-tts), which is under Apache-2.0 ([notice](public/mili/NOTICE.txt)).
+
+The built extension also contains other open-source software, including [eSpeak NG](https://github.com/espeak-ng/espeak-ng) under GPL-3.0-or-later. Its `THIRD-PARTY-NOTICES.txt` lists each part with its licence.
