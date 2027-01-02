@@ -7,6 +7,23 @@ function normalizeBaseUrl(raw: string): string {
   return raw.trim().replace(/\/+$/, '');
 }
 
+/** Whether `baseUrl` leads to this computer, read as `fetch` reads it: page text may not go anywhere else (D-18). */
+function isOnThisComputer(baseUrl: string): boolean {
+  try {
+    return ['localhost', '127.0.0.1', '[::1]'].includes(new URL(baseUrl).hostname);
+  } catch {
+    return false;
+  }
+}
+
+function notOnThisComputerMessage(locale: UiLocale): string {
+  return pickLocaleText(
+    locale,
+    '只支持本机地址，例如 http://127.0.0.1:8000/v1',
+    'Enter an address on this computer, e.g. http://127.0.0.1:8000/v1',
+  );
+}
+
 export interface SidecarHealthResult {
   ok: boolean;
   message: string;
@@ -33,6 +50,9 @@ export async function testSidecarConnection(
       ),
       latencyMs: 0,
     };
+  }
+  if (!isOnThisComputer(baseUrl)) {
+    return { ok: false, message: notOnThisComputerMessage(locale), latencyMs: 0 };
   }
 
   const startedAt = Date.now();
@@ -95,7 +115,7 @@ export async function testSidecarConnection(
 /**
  * Tier 1 TTS provider calling any OpenAI-compatible `/v1/audio/speech` server,
  * including Apple Silicon `mlx-audio`, Windows/Linux `Kokoro-FastAPI` (CUDA/CPU),
- * `Qwen3-TTS`, `OmniVoice`, or `VoxCPM2` (D-4, D-6, D-11).
+ * `Qwen3-TTS`, `OmniVoice`, or `VoxCPM2` (D-4, D-6, D-11), on this computer only (D-18).
  */
 export class OpenAiSidecarProvider implements TtsProvider {
   readonly id = 'sidecar' as const;
@@ -121,7 +141,7 @@ export class OpenAiSidecarProvider implements TtsProvider {
 
   async isReady(): Promise<boolean> {
     const config = this.getConfig();
-    if (!config.enabled || !normalizeBaseUrl(config.baseUrl)) return false;
+    if (!config.enabled || !isOnThisComputer(normalizeBaseUrl(config.baseUrl))) return false;
 
     const now = Date.now();
     if (now - this.lastHealthyAt < 60_000) {
@@ -142,6 +162,9 @@ export class OpenAiSidecarProvider implements TtsProvider {
       throw new Error(
         pickLocaleText(locale, '请先填写本机加速接口地址', 'Enter the Local Acceleration Endpoint URL first'),
       );
+    }
+    if (!isOnThisComputer(baseUrl)) {
+      throw new Error(notOnThisComputerMessage(locale));
     }
 
     const headers: Record<string, string> = {

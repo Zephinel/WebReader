@@ -324,3 +324,12 @@ So that both READMEs match the software again, another agent (agy) ran a read-on
 Reported to the owner and not settled: the Local Acceleration endpoint accepts an address that is not on this computer, and Smart Auto then sends page text there, although both READMEs and `docs/product.md` say that text leaves the computer only for a cloud choice (D-10). No code changed. Ran `npm run test` (16 files / 81 tests passed), `npm run typecheck`, `npx --no-install docaxioms impact` and `npx --no-install docaxioms check --require-base` (all exited 0). Not run: `npm run build` and a live browser with the loaded extension.
 
 Garden: ["README.md","README.zh.md","AGENTS.md"]; 6 findings; by agy, in a read-only session
+
+## 2027-01-02 — Local Acceleration only on this computer
+
+Settles what gardening audit #6 left open, as the owner decided (D-18). Smart Auto uses the Local Acceleration server without asking, and its address could be any server, so page text could leave the device without a cloud choice.
+
+- The check is in `src/tts/openai-sidecar-provider.ts`, which sends every request to that server, so the connection test, Smart Auto and the fixed mode all follow it. It reads the address with `new URL`, as `fetch` does, so an address that only looks local is refused too. With another address, the connection test says what is accepted, and reading goes on with the next local voice.
+- Added three tests in `tests/platform-sidecar.test.ts`: nothing is sent to seven addresses that are not accepted, a change of address takes effect at once, and four spellings of this computer still work. The first two failed against the earlier code.
+
+Ran `npm run test` (16 files / 84 tests passed), `npm run typecheck`, `npm run build`, `npx --no-install docaxioms impact` and `npx --no-install docaxioms check --require-base` (all exited 0). Not run: a live browser with the loaded extension.

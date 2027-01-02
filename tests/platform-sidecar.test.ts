@@ -6,7 +6,7 @@ import {
   WINDOWS_KOKORO_SIDECAR_PRESET,
 } from '../src/shared/storage';
 import type { SpeechChunk } from '../src/shared/types';
-import { OpenAiSidecarProvider } from '../src/tts/openai-sidecar-provider';
+import { OpenAiSidecarProvider, testSidecarConnection } from '../src/tts/openai-sidecar-provider';
 
 const zhChunk: SpeechChunk = {
   index: 0,
@@ -88,5 +88,46 @@ describe('Cross-platform Sidecar presets and OpenAiSidecarProvider (D-11)', () =
     expect(bodies[0]?.voice).toBe('zf_xiaoxiao');
     expect(bodies[1]?.lang_code).toBe('a');
     expect(bodies[1]?.voice).toBe('af_heart');
+  });
+
+  it('sends nothing to an address that is not on this computer (D-18)', async () => {
+    for (const baseUrl of [
+      'https://tts.example.com/v1',
+      'http://192.168.1.20:8880/v1',
+      'http://127.0.0.1.example.com:8000/v1',
+      'http://127.0.0.1:8000@example.com/v1',
+      'http://localhost.example.com/v1',
+      '//example.com/v1',
+      '127.0.0.1:8000/v1',
+    ]) {
+      const fetchMock = vi.fn(async () => new Response(new ArrayBuffer(8), { status: 200 }));
+      const config = { ...WINDOWS_KOKORO_SIDECAR_PRESET, enabled: true, baseUrl };
+      const provider = new OpenAiSidecarProvider(() => config, fetchMock);
+
+      expect((await testSidecarConnection(config, fetchMock, 'en')).ok, baseUrl).toBe(false);
+      expect(await provider.isReady(), baseUrl).toBe(false);
+      await expect(
+        provider.synthesize(enChunk, { rate: 1, locale: 'en', signal: new AbortController().signal }),
+        baseUrl,
+      ).rejects.toThrow('address on this computer');
+      expect(fetchMock, baseUrl).not.toHaveBeenCalled();
+    }
+  });
+
+  it('stops using a healthy server at once when its address is changed to another computer (D-18)', async () => {
+    const fetchMock = vi.fn(async () => new Response('{}', { status: 200 }));
+    let config = { ...WINDOWS_KOKORO_SIDECAR_PRESET, enabled: true };
+    const provider = new OpenAiSidecarProvider(() => config, fetchMock);
+    expect(await provider.isReady()).toBe(true);
+    config = { ...config, baseUrl: 'https://tts.example.com/v1' };
+    expect(await provider.isReady()).toBe(false);
+  });
+
+  it('accepts every spelling of this computer (D-18)', async () => {
+    for (const baseUrl of ['http://localhost:8000/v1', 'http://127.0.0.1:8880/v1/', 'HTTP://LOCALHOST:8000/v1', 'http://[::1]:8000/v1']) {
+      const fetchMock = vi.fn(async () => new Response('{}', { status: 200 }));
+      const config = { ...WINDOWS_KOKORO_SIDECAR_PRESET, enabled: true, baseUrl };
+      expect(await new OpenAiSidecarProvider(() => config, fetchMock).isReady(), baseUrl).toBe(true);
+    }
   });
 });
