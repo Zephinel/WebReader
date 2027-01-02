@@ -12,7 +12,7 @@ English | [中文](README.zh.md)
 
 ## Install
 
-You need [Node.js](https://nodejs.org/) 22.12 or later (the build tools require it) and Git. This repository uses SHA-256 object IDs, so a Git tool that supports only SHA-1 cannot clone it.
+You need [Node.js](https://nodejs.org/) 22.12 or later (the build tools require it) and Git.
 
 ```bash
 git clone https://github.com/Zephinel/WebReader.git
@@ -73,7 +73,7 @@ Without an NVIDIA GPU, remove `--gpus all` and use `kokoro-fastapi-cpu`. On Wind
 ## Privacy
 
 - The extension does not read page content until you start reading.
-- Page text leaves your computer only if you choose Cloud TTS or a cloud API for AI Filter. System Voice never uses network voices.
+- Page text leaves your computer only if you choose Cloud TTS or a cloud API for AI Filter. AI Filter sends the page's title and address too. System Voice never uses network voices.
 - Offline voices are downloaded from Hugging Face, and you can delete them under **Advanced & Cache**.
 - API keys stay in the browser's local storage, and switching the provider clears them.
 

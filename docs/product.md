@@ -28,5 +28,5 @@ WebReader combines an animated in-page floating entry button / Mini Player with 
 
 ## Privacy and data boundaries
 
-- **Local by default:** Default extraction (`Defuddle`), built-in TTS (`mili-tts`, `Kokoro-82M-v1.1-zh`, Web Speech API with on-device voices only, D-15), and auto-detected localhost Sidecar (`127.0.0.1:8000` on macOS, `127.0.0.1:8880` on Windows/Linux, D-11) run on-device. No page content leaves the user's device unless the user explicitly enables a remote LLM or remote TTS endpoint.
+- **Local by default:** Default extraction (`Defuddle`), built-in TTS (`mili-tts`, `Kokoro-82M-v1.1-zh`, Web Speech API with on-device voices only, D-15), and auto-detected localhost Sidecar (`127.0.0.1:8000` on macOS, `127.0.0.1:8880` on Windows/Linux, D-11) run on-device. No page content leaves the user's device unless the user explicitly enables a remote LLM or remote TTS endpoint. The LLM also receives the page title and URL.
 - **On-device storage:** Downloaded TTS model weights are cached in browser storage (OPFS / Cache API) with explicit user controls in the Side Panel to inspect and delete them. Provider settings and optional API keys are stored locally in `chrome.storage.local`. Switching the Cloud TTS or LLM provider preset clears that API key, so it is never sent to another provider (D-15).

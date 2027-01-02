@@ -12,7 +12,7 @@
 
 ## 安装
 
-需要 [Node.js](https://nodejs.org/) 22.12 或更高版本（构建工具的要求）和 Git。本仓库使用 SHA-256 对象格式，只支持 SHA-1 的 Git 工具无法克隆。
+需要 [Node.js](https://nodejs.org/) 22.12 或更高版本（构建工具的要求）和 Git。
 
 ```bash
 git clone https://github.com/Zephinel/WebReader.git
@@ -73,7 +73,7 @@ docker run --gpus all -p 127.0.0.1:8880:8880 ghcr.io/remsky/kokoro-fastapi-gpu:l
 ## 隐私
 
 - 你开始朗读之前，扩展不会读取网页内容。
-- 只有选择云端 TTS，或在 AI 精筛里选择云端 API 时，网页文字才会离开你的电脑。系统语音从不使用联网语音。
+- 只有选择云端 TTS，或在 AI 精筛里选择云端 API 时，网页文字才会离开你的电脑。AI 精筛还会一并发送网页标题和网址。系统语音从不使用联网语音。
 - 离线语音从 Hugging Face 下载，可以在**高级设置与缓存**里删除。
 - API Key 只保存在浏览器本地，切换服务商时会清空。
 

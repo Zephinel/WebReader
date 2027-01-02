@@ -312,3 +312,15 @@ Ran `npm run test`, `npm run typecheck`, `npm run build`, and `npx --no-install 
 ## 2027-01-02 — docaxioms 0.1.0-alpha.9
 
 So that reports to the owner and this log say what work was for, and not only which files changed, updated docaxioms from `0.1.0-alpha.8` to `0.1.0-alpha.9` with `npx --no-install docaxioms update` and added to `AGENTS.md` the line on reporting by intent that `update` prints. `GUIDE.md`, `GARDEN.md`, their digests and the pinned version changed; the axioms and the profile keys did not. Ran `npx --no-install docaxioms check --require-base` against `origin/main`, `npx --no-install docaxioms onboard`, `npm run test` (16 files / 81 tests passed) and `npm run typecheck` (all exited 0). `docaxioms garden` reports 6 of 8 documents as due and names `README.md`, `README.zh.md` and `AGENTS.md` next; that audit was not run. Not run: `npm run build`, since no extension code changed.
+
+## 2027-01-02 — Docaxioms gardening audit #6
+
+So that both READMEs match the software again, another agent (agy) ran a read-only gardening audit (`docaxioms/GARDEN.md` Steps 1–5) of `README.md`, `README.zh.md` and `AGENTS.md`. Each of its 6 findings, 3 in each README and none in `AGENTS.md`, was checked against the code before anything was changed.
+
+- **Installing:** both READMEs said that the repository uses SHA-256 object IDs. It uses SHA-1 now, so the warning is gone.
+- **Screenshots:** the Side Panel still showed the light icon that is no longer used. Both were taken again from the existing build in headless Chrome with stand-in extension APIs, so they show the interface and not a live local server.
+- **Privacy:** AI Filter also sends the page title and URL, which both READMEs and `docs/product.md` now say.
+
+Reported to the owner and not settled: the Local Acceleration endpoint accepts an address that is not on this computer, and Smart Auto then sends page text there, although both READMEs and `docs/product.md` say that text leaves the computer only for a cloud choice (D-10). No code changed. Ran `npm run test` (16 files / 81 tests passed), `npm run typecheck`, `npx --no-install docaxioms impact` and `npx --no-install docaxioms check --require-base` (all exited 0). Not run: `npm run build` and a live browser with the loaded extension.
+
+Garden: ["README.md","README.zh.md","AGENTS.md"]; 6 findings; by agy, in a read-only session
