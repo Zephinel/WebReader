@@ -2,11 +2,11 @@
   "core": {
     "dir": "docaxioms",
     "source": "https://github.com/Zephinel/docaxioms",
-    "version": "0.1.0-alpha.8",
+    "version": "0.1.0-alpha.9",
     "files": {
       "AXIOMS.lock.md": "0ebfe50e130f8c2b9e263aa0cae4a4ef83bd463f3a2dec21b1a3930ca2841312",
-      "GARDEN.md": "d24b73ad0333e5b95003a5896af6b4fbe1bdb45ae9d7bd657d44b9185cda13f3",
-      "GUIDE.md": "543684e15328bfe257f70daf6fa6bedb42d7ac5dd4dda38aaf3c8b13de1ff32c",
+      "GARDEN.md": "9886664af23ad9f66a4e408f7b0a6abb7c93a0412b29d23b15c1664e8312a5a6",
+      "GUIDE.md": "426f89ddbea9bee991a028a8c1c08e909788d7a510ad791499163d74245f0e33",
       "LICENSE": "1a336a4708aecb49aff782ab67bf33e0040de2c4024e9d4a21d3b9bf9dcdc2d5"
     }
   },

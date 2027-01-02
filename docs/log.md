@@ -308,3 +308,7 @@ The owner reported that downscaled 16/32 px toolbar icons lost readability (espe
 - Updated `docs/product.md`, `docs/architecture.md`, `tests/theme-and-i18n.test.ts`, and `tests/paused-settings-privacy.test.ts`.
 
 Ran `npm run test`, `npm run typecheck`, `npm run build`, and `npx --no-install docaxioms check --require-base`, and inspected the rendered 16/32/48 px icons against light and dark Chrome toolbar mockups in ego-browser. Not run: live visual check in the real Chrome toolbar after reloading `.output/chrome-mv3/`.
+
+## 2027-01-02 — docaxioms 0.1.0-alpha.9
+
+So that reports to the owner and this log say what work was for, and not only which files changed, updated docaxioms from `0.1.0-alpha.8` to `0.1.0-alpha.9` with `npx --no-install docaxioms update` and added to `AGENTS.md` the line on reporting by intent that `update` prints. `GUIDE.md`, `GARDEN.md`, their digests and the pinned version changed; the axioms and the profile keys did not. Ran `npx --no-install docaxioms check --require-base` against `origin/main`, `npx --no-install docaxioms onboard`, `npm run test` (16 files / 81 tests passed) and `npm run typecheck` (all exited 0). `docaxioms garden` reports 6 of 8 documents as due and names `README.md`, `README.zh.md` and `AGENTS.md` next; that audit was not run. Not run: `npm run build`, since no extension code changed.

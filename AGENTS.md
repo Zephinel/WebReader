@@ -21,4 +21,5 @@ Open the part of [`docaxioms/GUIDE.md`](docaxioms/GUIDE.md) that the task reache
 
 Keep this file short, because it is a routing map, not a manual. Link a document here, and do not import it with `@`.
 Before you finish a change, before a documentation commit, and before a push, run `npm run check` (`npx --no-install docaxioms check`).
+When you finish what the owner asked for, say what was done by intent, not by file: for each intent the problem, the approach and, in brief, what changed, as [Write up finished work by intent](docaxioms/GUIDE.md#by-intent) says.
 To check the facts in current descriptions from time to time, run `npx --no-install docaxioms garden` and follow [`docaxioms/GARDEN.md`](docaxioms/GARDEN.md).

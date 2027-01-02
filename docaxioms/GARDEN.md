@@ -6,7 +6,7 @@ A read-only audit procedure for checking current descriptions (K3) and the stage
 
 - After a significant refactor or release.
 - Periodically, on a schedule or before a major planning cycle.
-- The audit of a document is due after 10 commits that touch code since the log's latest `Garden:` line that names it, or since the first commit if no line does. An audit is also due when one check reports findings for 3 or more `codeToDocs` mappings whose code changed. Without a log, outside version control, or with no commits to count, only the mappings count, and a note says that the commits were not counted.
+- The audit of a document is due after 10 commits that touch its code, or 3000 changed lines of it, since the log's latest `Garden:` line that names it, or since the first commit if no line does. Its code is every file that `codeToDocs` maps it to, or all code when no mapping names the document or none of the mapped files is there. Lines added and removed both count, and so do those not committed yet. An audit is also due when one check reports findings for 3 or more `codeToDocs` mappings whose code changed. Without a log, outside version control, or with no commits to count, only the mappings count, and a note says that the commits and lines were not counted.
 - Before it is due, consider an audit when `docaxioms check --report` has findings for one or two `codeToDocs` mappings, or for opt-in evolutionary phrasing.
 
 An audit takes a few documents at a time, so that it gets done. `docaxioms garden` names the next ones, at most three (A3).
@@ -21,7 +21,7 @@ Under direct mode the owner runs it, or asks the agent to run it. When a task of
 
 ## Steps
 
-1. Run `docaxioms check --report` and `docaxioms garden` to list every K3 description, the stage card, sizes, code pins, and mapped source paths. Take the documents that `docaxioms garden` names next, or others from its list, and audit each of them whole.
+1. Run `docaxioms check --report` and `docaxioms garden` to list every K3 description, the stage card, sizes, code pins, and mapped source paths. Take the documents that `docaxioms garden` names next, or others from its list, and audit each of them whole. Start with the passages that changed last, as the version history shows them (A3).
 2. For each document that you took, extract its concrete claims: behaviour, defaults, boundaries, paths, commands, and limits.
 3. Compare each claim against the current code and recent test runs (A1). Look for a case that would make the claim false. When you rely on a test, name the assertion that would fail then. If neither a test nor a run nor the code shows the claim, list it as not verified, apart from the findings. If the cause of a difference is unclear, trace it in the version history: a commit shows what changed, not that the owner agreed (A0, A6).
 4. Classify each finding into one of four buckets:
