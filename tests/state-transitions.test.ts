@@ -3,9 +3,12 @@ import { MESSAGES } from '../src/shared/i18n';
 import {
   applyModelStatusToSnapshot,
   applyProgressTransition,
+  canResumePausedPlayback,
   createEmptySnapshot,
+  didEngineConfigChange,
   formatEngineStatusLine,
 } from '../src/shared/state-transitions';
+import { DEFAULT_CLOUD_TTS_CONFIG, DEFAULT_SETTINGS } from '../src/shared/storage';
 import type { LocalModelStatusMap } from '../src/shared/types';
 
 function makeStatuses(
@@ -139,5 +142,80 @@ describe('state-transitions', () => {
       noticeMessage: null,
     });
     expect(formatEngineStatusLine(fixedLoading)).toBe('离线中文 (WASM) · 合成中…');
+
+    const pausedAfterSwitch = {
+      ...createEmptySnapshot(1, 'auto'),
+      status: 'paused' as const,
+      activeEngine: null,
+      activeBackend: null,
+    };
+    expect(formatEngineStatusLine(pausedAfterSwitch)).toBe('智能自动 · 已暂停');
+    expect(formatEngineStatusLine(pausedAfterSwitch, 'en')).toBe('Smart Auto · Paused');
+  });
+
+  it('requires fresh playback on resume whenever engine config, cloud key, or chunk settings changed while paused', () => {
+    const cloudSettings = {
+      ...DEFAULT_SETTINGS,
+      routingMode: 'cloud-tts' as const,
+      cloudTts: { ...DEFAULT_CLOUD_TTS_CONFIG, apiKey: 'sk-live' },
+    };
+    const pausedCloudSnap = {
+      ...createEmptySnapshot(1, 'cloud-tts'),
+      status: 'paused' as const,
+      activeEngine: 'cloud-tts' as const,
+    };
+
+    // Unchanged engine settings (or theme-only change) may resume in place.
+    expect(canResumePausedPlayback(pausedCloudSnap, cloudSettings, cloudSettings)).toBe(true);
+    expect(
+      canResumePausedPlayback(
+        pausedCloudSnap,
+        { ...cloudSettings, theme: 'dark', playbackRate: 1.5 },
+        cloudSettings,
+      ),
+    ).toBe(true);
+
+    // Switching from Cloud TTS to Smart Auto must never resume the old Cloud TTS queue.
+    const autoSettings = { ...cloudSettings, routingMode: 'auto' as const };
+    expect(
+      canResumePausedPlayback(
+        { ...pausedCloudSnap, routingMode: 'auto' },
+        autoSettings,
+        cloudSettings,
+      ),
+    ).toBe(false);
+    // Even if runSettings somehow said auto, activeEngine === 'cloud-tts' is still rejected.
+    expect(
+      canResumePausedPlayback(
+        { ...pausedCloudSnap, routingMode: 'auto' },
+        autoSettings,
+        autoSettings,
+      ),
+    ).toBe(false);
+
+    // Clearing API key while paused must never resume with the old key.
+    const clearedKeySettings = {
+      ...cloudSettings,
+      cloudTts: { ...cloudSettings.cloudTts, apiKey: '' },
+    };
+    expect(canResumePausedPlayback(pausedCloudSnap, clearedKeySettings, cloudSettings)).toBe(false);
+
+    // Unknown runSettings (e.g. after Service Worker restart or invalidation) must restart fresh.
+    expect(canResumePausedPlayback(pausedCloudSnap, cloudSettings, null)).toBe(false);
+
+    // Code block policy or Sidecar API key changes also force a fresh start.
+    expect(
+      canResumePausedPlayback(
+        pausedCloudSnap,
+        { ...cloudSettings, codeBlockPolicy: 'skip' },
+        cloudSettings,
+      ),
+    ).toBe(false);
+    expect(
+      didEngineConfigChange(cloudSettings, {
+        ...cloudSettings,
+        sidecar: { ...cloudSettings.sidecar, apiKey: 'local-token' },
+      }),
+    ).toBe(true);
   });
 });

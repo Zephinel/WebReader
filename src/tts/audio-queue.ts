@@ -64,6 +64,7 @@ export class StreamingAudioQueue {
   private currentSource: AudioBufferSourceNode | null = null;
   private activeDirectProvider: TtsProvider | null = null;
   private abortController: AbortController | null = null;
+  private onResumePrefetch: (() => void) | null = null;
   private paused = false;
   private rate = 1.0;
   private generation = 0;
@@ -94,6 +95,7 @@ export class StreamingAudioQueue {
   }
 
   pause(): void {
+    if (!this.abortController || this.abortController.signal.aborted) return;
     this.paused = true;
     if (this.audioCtx && this.audioCtx.state === 'running') {
       void this.audioCtx.suspend();
@@ -101,17 +103,23 @@ export class StreamingAudioQueue {
     this.activeDirectProvider?.pause?.();
   }
 
-  resume(): void {
+  resume(): boolean {
+    if (!this.paused || !this.abortController || this.abortController.signal.aborted) {
+      return false;
+    }
     this.paused = false;
     if (this.audioCtx && this.audioCtx.state === 'suspended') {
       void this.audioCtx.resume();
     }
     this.activeDirectProvider?.resume?.();
+    this.onResumePrefetch?.();
+    return true;
   }
 
   stop(): void {
     this.generation += 1;
     this.paused = false;
+    this.onResumePrefetch = null;
     this.abortController?.abort();
     this.abortController = null;
     if (this.currentSource) {
@@ -158,6 +166,7 @@ export class StreamingAudioQueue {
     const inFlight = new Map<number, Promise<SynthesizedItem>>();
     let currentPlayingPos = 0;
     let prefetchLoopRunning = false;
+    let playbackStarted = false;
 
     const synthesizeAt = (
       pos: number,
@@ -218,12 +227,19 @@ export class StreamingAudioQueue {
      * sentences ahead of `currentPlayingPos` one at a time while audio is playing.
      */
     const pumpPrefetch = () => {
-      if (prefetchLoopRunning || controller.signal.aborted || runId !== this.generation) return;
+      if (
+        prefetchLoopRunning ||
+        this.paused ||
+        controller.signal.aborted ||
+        runId !== this.generation
+      ) {
+        return;
+      }
       prefetchLoopRunning = true;
 
       void (async () => {
         try {
-          while (!controller.signal.aborted && runId === this.generation) {
+          while (!this.paused && !controller.signal.aborted && runId === this.generation) {
             let nextPos: number | null = null;
             const upper = Math.min(playable.length - 1, currentPlayingPos + this.prefetchAhead);
             for (let p = currentPlayingPos + 1; p <= upper; p += 1) {
@@ -246,6 +262,10 @@ export class StreamingAudioQueue {
       })();
     };
 
+    this.onResumePrefetch = () => {
+      if (playbackStarted) pumpPrefetch();
+    };
+
     try {
       for (let pos = 0; pos < playable.length; pos += 1) {
         if (controller.signal.aborted || runId !== this.generation) return;
@@ -263,7 +283,10 @@ export class StreamingAudioQueue {
             cached,
             controller.signal,
             runId,
-            () => pumpPrefetch(),
+            () => {
+              playbackStarted = true;
+              pumpPrefetch();
+            },
           );
           continue;
         }
@@ -317,7 +340,10 @@ export class StreamingAudioQueue {
             item,
             controller.signal,
             runId,
-            () => pumpPrefetch(),
+            () => {
+              playbackStarted = true;
+              pumpPrefetch();
+            },
           );
         } else if (decision.provider.speakDirect) {
           this.onProgress({
@@ -359,6 +385,12 @@ export class StreamingAudioQueue {
         status: 'error',
         errorMessage: err instanceof Error ? err.message : String(err),
       });
+    } finally {
+      if (runId === this.generation) {
+        this.abortController = null;
+        this.onResumePrefetch = null;
+        this.paused = false;
+      }
     }
   }
 
@@ -405,7 +437,9 @@ export class StreamingAudioQueue {
     onStarted: () => void,
   ): Promise<void> {
     const ctx = this.ensureAudioContext();
-    if (ctx.state === 'suspended' && !this.paused) {
+    if (this.paused && ctx.state === 'running') {
+      await ctx.suspend();
+    } else if (ctx.state === 'suspended' && !this.paused) {
       await ctx.resume();
     }
 

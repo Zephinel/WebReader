@@ -8,8 +8,10 @@ import { getMessages, resolveUiLocale } from '../src/shared/i18n';
 import {
   applyModelStatusToSnapshot,
   applyProgressTransition,
+  canResumePausedPlayback,
   createEmptySnapshot,
   createSwitchingNotice,
+  didEngineConfigChange,
   sidePanelWindowHash,
   withNotice,
 } from '../src/shared/state-transitions';
@@ -41,29 +43,12 @@ interface TabSession {
   snapshot: PlaybackSnapshot;
   runGeneration: number;
   docVersion: number;
+  /** Settings snapshot used when the active/paused Offscreen queue started; null once invalidated. */
+  runSettings: WebReaderSettings | null;
 }
 
 interface PersistedSessionMeta {
   activeTabId: number | null;
-}
-
-function didEngineConfigChange(prev: WebReaderSettings, next: WebReaderSettings): boolean {
-  return (
-    prev.routingMode !== next.routingMode ||
-    prev.sidecar.enabled !== next.sidecar.enabled ||
-    prev.sidecar.baseUrl !== next.sidecar.baseUrl ||
-    prev.sidecar.model !== next.sidecar.model ||
-    prev.sidecar.voice !== next.sidecar.voice ||
-    prev.cloudTts.presetId !== next.cloudTts.presetId ||
-    prev.cloudTts.protocol !== next.cloudTts.protocol ||
-    prev.cloudTts.baseUrl !== next.cloudTts.baseUrl ||
-    prev.cloudTts.model !== next.cloudTts.model ||
-    prev.cloudTts.voice !== next.cloudTts.voice ||
-    prev.cloudTts.apiKey !== next.cloudTts.apiKey ||
-    prev.localModels.miliVoice !== next.localModels.miliVoice ||
-    prev.localModels.kokoroVoice !== next.localModels.kokoroVoice ||
-    prev.localModels.kokoroDevice !== next.localModels.kokoroDevice
-  );
 }
 
 export default defineBackground(() => {
@@ -166,6 +151,7 @@ export default defineBackground(() => {
               },
               runGeneration: 0,
               docVersion: snap.docVersion ?? 1,
+              runSettings: null,
             });
           }
         } catch {
@@ -218,7 +204,12 @@ export default defineBackground(() => {
   function getSession(tabId: number): TabSession {
     let session = sessions.get(tabId);
     if (!session) {
-      session = { snapshot: createEmptySnapshot(tabId), runGeneration: 0, docVersion: 1 };
+      session = {
+        snapshot: createEmptySnapshot(tabId),
+        runGeneration: 0,
+        docVersion: 1,
+        runSettings: null,
+      };
       sessions.set(tabId, session);
     }
     return session;
@@ -345,6 +336,7 @@ export default defineBackground(() => {
 
     if (chunks.length === 0) {
       const m = getMessages(resolveUiLocale(settings.language));
+      session.runSettings = null;
       session.snapshot = {
         ...session.snapshot,
         routingMode: settings.routingMode,
@@ -376,6 +368,7 @@ export default defineBackground(() => {
     await ensureOffscreenDocument();
     if (session.runGeneration !== myGen) return;
 
+    session.runSettings = settings;
     await chrome.runtime.sendMessage({
       type: 'OFFSCREEN_PLAY',
       tabId,
@@ -562,6 +555,10 @@ export default defineBackground(() => {
       session.snapshot.status === 'playing' || session.snapshot.status === 'loading';
     if (options.restartPlayback && isLive) {
       await startPlaybackFromIndex(tabId, nextChunkIdx, session.snapshot.notice);
+    } else if (session.snapshot.status === 'paused') {
+      session.runGeneration += 1;
+      session.runSettings = null;
+      await chrome.runtime.sendMessage({ type: 'OFFSCREEN_STOP' } satisfies RuntimeMessage).catch(() => {});
     }
   }
 
@@ -777,11 +774,22 @@ export default defineBackground(() => {
         }
 
         case 'PAUSE_READING': {
+          const hadPendingReroute = rerouteTimer !== null;
           clearPendingReroute();
           const tabId = await resolveTargetTabId(sender);
           if (tabId === null) return { ok: false };
           const session = await hydrateTabSession(tabId);
-          session.snapshot = { ...session.snapshot, status: 'paused' };
+          session.snapshot = hadPendingReroute
+            ? withNotice(
+                {
+                  ...session.snapshot,
+                  status: 'paused',
+                  activeEngine: null,
+                  activeBackend: null,
+                },
+                null,
+              )
+            : { ...session.snapshot, status: 'paused' };
           await chrome.runtime.sendMessage({ type: 'OFFSCREEN_PAUSE' } satisfies RuntimeMessage).catch(() => {});
           await broadcastState(tabId);
           return { ok: true };
@@ -791,17 +799,22 @@ export default defineBackground(() => {
           const tabId = await resolveTargetTabId(sender);
           if (tabId === null) return { ok: false };
           const session = await hydrateTabSession(tabId);
-          const needsReroute =
-            session.snapshot.routingMode !== 'auto' &&
-            session.snapshot.activeEngine !== null &&
-            session.snapshot.activeEngine !== session.snapshot.routingMode;
-          if (session.snapshot.status === 'paused' && !needsReroute) {
-            session.snapshot = { ...session.snapshot, status: 'playing' };
-            await chrome.runtime.sendMessage({ type: 'OFFSCREEN_RESUME' } satisfies RuntimeMessage).catch(() => {});
-            await broadcastState(tabId);
-          } else {
-            await startPlaybackFromIndex(tabId, session.snapshot.currentChunkIndex);
+          const settings = await loadSettings();
+          if (canResumePausedPlayback(session.snapshot, settings, session.runSettings)) {
+            const res = (await chrome.runtime
+              .sendMessage({
+                type: 'OFFSCREEN_RESUME',
+                tabId,
+                runId: session.runGeneration,
+              } satisfies RuntimeMessage)
+              .catch(() => undefined)) as { ok?: boolean; resumed?: boolean } | undefined;
+            if (res?.resumed) {
+              session.snapshot = { ...session.snapshot, status: 'playing' };
+              await broadcastState(tabId);
+              return { ok: true };
+            }
           }
+          await startPlaybackFromIndex(tabId, session.snapshot.currentChunkIndex);
           return { ok: true };
         }
 
@@ -811,6 +824,7 @@ export default defineBackground(() => {
           if (tabId === null) return { ok: false };
           const session = await hydrateTabSession(tabId);
           session.runGeneration += 1;
+          session.runSettings = null;
           session.snapshot = withNotice(
             {
               ...session.snapshot,
@@ -877,6 +891,11 @@ export default defineBackground(() => {
             existing.add(rawMessage.blockId);
           }
           session.snapshot = { ...session.snapshot, skippedBlockIds: Array.from(existing) };
+          if (session.snapshot.status === 'paused') {
+            session.runGeneration += 1;
+            session.runSettings = null;
+            await chrome.runtime.sendMessage({ type: 'OFFSCREEN_STOP' } satisfies RuntimeMessage).catch(() => {});
+          }
           await broadcastState(tabId, true);
           return { ok: true };
         }
@@ -907,9 +926,32 @@ export default defineBackground(() => {
           }
           const locale = resolveUiLocale(settings.language);
           const m = getMessages(locale);
+          const engineChanged = didEngineConfigChange(prev, settings);
+
+          // Invalidate every paused session and stop/sync Offscreen immediately on any engine
+          // config change so a stale queue (e.g. Cloud TTS after switching to auto or clearing
+          // the API key) can never prefetch or resume later.
+          if (engineChanged) {
+            clearPendingReroute();
+            for (const other of sessions.values()) {
+              if (other.snapshot.status === 'paused') {
+                other.runGeneration += 1;
+                other.runSettings = null;
+                other.snapshot = {
+                  ...other.snapshot,
+                  activeEngine: null,
+                  activeBackend: null,
+                };
+              }
+            }
+            await chrome.runtime
+              .sendMessage({ type: 'OFFSCREEN_STOP', settings } satisfies RuntimeMessage)
+              .catch(() => {});
+          }
+
           const tabId = await resolveTargetTabId(sender);
           if (tabId !== null) {
-            const session = getSession(tabId);
+            const session = await hydrateTabSession(tabId);
             const routingChanged = prev.routingMode !== settings.routingMode;
             const languageChanged = prev.language !== settings.language;
             const chunksChanged =
@@ -937,17 +979,18 @@ export default defineBackground(() => {
             }
 
             // If playback is currently active and the user switched mode/engine/voice,
-            // debounce rapid clicks (260ms) so fast toggling doesn't pile up heavy generations,
-            // while showing immediate switching feedback.
-            const engineChanged = didEngineConfigChange(prev, settings);
+            // Offscreen is already stopped above; debounce restart (260ms) so rapid clicks
+            // don't pile up heavy generations, while showing immediate switching feedback.
             const isLivePlayback =
               session.snapshot.status === 'playing' || session.snapshot.status === 'loading';
+            const isPausedPlayback = session.snapshot.status === 'paused';
             if (isLivePlayback && engineChanged) {
+              session.runGeneration += 1;
+              session.runSettings = null;
               const switchNotice = createSwitchingNotice(settings.routingMode, settings, locale);
               session.snapshot = withNotice(session.snapshot, switchNotice);
               await broadcastState(tabId);
 
-              clearPendingReroute();
               const targetTabId = tabId;
               rerouteTimer = setTimeout(() => {
                 rerouteTimer = null;
@@ -964,6 +1007,22 @@ export default defineBackground(() => {
                 }
               }, 260);
               return { ok: true, settings };
+            }
+
+            if (isPausedPlayback && engineChanged) {
+              session.runGeneration += 1;
+              session.runSettings = null;
+              session.snapshot = {
+                ...session.snapshot,
+                activeEngine: null,
+                activeBackend: null,
+              };
+            } else if (isPausedPlayback && chunksChanged) {
+              session.runGeneration += 1;
+              session.runSettings = null;
+              await chrome.runtime
+                .sendMessage({ type: 'OFFSCREEN_STOP', settings } satisfies RuntimeMessage)
+                .catch(() => {});
             }
 
             let noticeCleared = false;
@@ -985,7 +1044,7 @@ export default defineBackground(() => {
               noticeCleared = true;
             }
 
-            if (routingChanged || chunksChanged || noticeCleared) {
+            if (routingChanged || chunksChanged || noticeCleared || (isPausedPlayback && engineChanged)) {
               await broadcastState(tabId);
             }
           }
@@ -1086,6 +1145,10 @@ export default defineBackground(() => {
           await broadcastState(tabId, true);
           if (session.snapshot.status === 'playing' || session.snapshot.status === 'loading') {
             await startPlaybackFromIndex(tabId, nextIdx, session.snapshot.notice);
+          } else if (session.snapshot.status === 'paused') {
+            session.runGeneration += 1;
+            session.runSettings = null;
+            await chrome.runtime.sendMessage({ type: 'OFFSCREEN_STOP' } satisfies RuntimeMessage).catch(() => {});
           }
           return { ok: true };
         }

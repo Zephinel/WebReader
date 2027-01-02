@@ -167,13 +167,20 @@ chrome.runtime.onMessage.addListener((message: RuntimeMessage, _sender, sendResp
       return false;
     }
     case 'OFFSCREEN_RESUME': {
-      queue.resume();
-      sendResponse({ ok: true });
+      const tabMatches =
+        typeof message.tabId !== 'number' || message.tabId === currentTabId;
+      const runMatches =
+        typeof message.runId !== 'number' || message.runId === currentRunId;
+      const resumed = tabMatches && runMatches ? queue.resume() : false;
+      sendResponse({ ok: true, resumed });
       return false;
     }
     case 'OFFSCREEN_STOP': {
       currentTabId = -1;
       currentRunId += 1;
+      if (message.settings) {
+        currentSettings = message.settings;
+      }
       queue.stop();
       sendResponse({ ok: true });
       return false;

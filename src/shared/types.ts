@@ -241,8 +241,8 @@ export type RuntimeMessage =
   | { type: 'OFFSCREEN_PLAY'; tabId: number; runId?: number; chunks: SpeechChunk[]; startIndex: number; settings: WebReaderSettings; skippedBlockIds: string[] }
   | { type: 'OFFSCREEN_GET_SYSTEM_THEME' }
   | { type: 'OFFSCREEN_PAUSE' }
-  | { type: 'OFFSCREEN_RESUME' }
-  | { type: 'OFFSCREEN_STOP' }
+  | { type: 'OFFSCREEN_RESUME'; tabId?: number; runId?: number }
+  | { type: 'OFFSCREEN_STOP'; settings?: WebReaderSettings }
   | { type: 'OFFSCREEN_SET_RATE'; rate: number }
   | { type: 'OFFSCREEN_GET_MODEL_STATUSES'; settings: WebReaderSettings }
   | { type: 'OFFSCREEN_DOWNLOAD_MODEL'; modelId: LocalModelId; settings: WebReaderSettings }

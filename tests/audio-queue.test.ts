@@ -187,4 +187,66 @@ describe('StreamingAudioQueue', () => {
       process.off('unhandledRejection', onUnhandled);
     }
   });
+
+  it('halts background prefetching while paused, resumes prefetch on resume(), and rejects resume() after stop()', async () => {
+    const synthesizedIndices: number[] = [];
+    let playbackStartedCount = 0;
+
+    const provider: TtsProvider = {
+      id: 'sidecar',
+      label: 'Sidecar',
+      mode: 'audio',
+      isReady: async () => true,
+      synthesize: async (chunk) => {
+        synthesizedIndices.push(chunk.index);
+        await new Promise((r) => setTimeout(r, 25));
+        return { kind: 'encoded', buffer: new ArrayBuffer(8), mimeType: 'audio/wav' };
+      },
+    };
+    const webSpeechFallback: TtsProvider = {
+      id: 'web-speech',
+      label: 'Web Speech',
+      mode: 'direct',
+      isReady: async () => true,
+    };
+
+    const queue = new StreamingAudioQueue(
+      new TtsRouter([provider, webSpeechFallback]),
+      () => {},
+      async (_payload, signal, onStarted) => {
+        playbackStartedCount += 1;
+        onStarted();
+        await new Promise<void>((_resolve, reject) => {
+          const onAbort = () => reject(new DOMException('Aborted', 'AbortError'));
+          signal.addEventListener('abort', onAbort, { once: true });
+        });
+      },
+    );
+
+    const settings: WebReaderSettings = {
+      ...DEFAULT_SETTINGS,
+      routingMode: 'sidecar',
+    };
+
+    const playPromise = queue.play(makeChunks(4), 0, settings, new Set());
+    // Wait until sentence 0 starts playing (and immediately pause before chunk 2 can be prefetched).
+    while (playbackStartedCount < 1) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    queue.pause();
+    await new Promise((r) => setTimeout(r, 80));
+
+    // Chunk 1 may already have started before pause(), but chunk 2 must NOT start while paused.
+    expect(synthesizedIndices).not.toContain(2);
+
+    // Resuming returns true and restarts background prefetch for chunk 2.
+    expect(queue.resume()).toBe(true);
+    await new Promise((r) => setTimeout(r, 80));
+    expect(synthesizedIndices).toContain(2);
+
+    // Stopping invalidates resume().
+    queue.stop();
+    expect(queue.resume()).toBe(false);
+    await playPromise;
+  });
 });

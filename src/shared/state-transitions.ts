@@ -104,6 +104,59 @@ export function createEmptySnapshot(
   };
 }
 
+/**
+ * Returns true whenever a settings update changes the active TTS routing, provider,
+ * credentials, model, voice, or inference device.
+ */
+export function didEngineConfigChange(
+  prev: WebReaderSettings,
+  next: WebReaderSettings,
+): boolean {
+  return (
+    prev.routingMode !== next.routingMode ||
+    prev.sidecar.enabled !== next.sidecar.enabled ||
+    prev.sidecar.baseUrl !== next.sidecar.baseUrl ||
+    prev.sidecar.model !== next.sidecar.model ||
+    prev.sidecar.voice !== next.sidecar.voice ||
+    prev.sidecar.apiKey !== next.sidecar.apiKey ||
+    prev.cloudTts.presetId !== next.cloudTts.presetId ||
+    prev.cloudTts.protocol !== next.cloudTts.protocol ||
+    prev.cloudTts.baseUrl !== next.cloudTts.baseUrl ||
+    prev.cloudTts.model !== next.cloudTts.model ||
+    prev.cloudTts.voice !== next.cloudTts.voice ||
+    prev.cloudTts.apiKey !== next.cloudTts.apiKey ||
+    prev.localModels.miliVoice !== next.localModels.miliVoice ||
+    prev.localModels.kokoroVoice !== next.localModels.kokoroVoice ||
+    prev.localModels.kokoroDevice !== next.localModels.kokoroDevice
+  );
+}
+
+/**
+ * Determines whether a paused Offscreen playback queue may safely resume in place.
+ * Any change to engine routing, credentials, voice, or chunk-building settings—or an
+ * unknown `runSettings` after a Service Worker restart—requires starting a fresh run
+ * so stale settings (such as Cloud TTS or a cleared API key) can never continue running.
+ */
+export function canResumePausedPlayback(
+  snapshot: PlaybackSnapshot,
+  currentSettings: WebReaderSettings,
+  runSettings: WebReaderSettings | null,
+): boolean {
+  if (snapshot.status !== 'paused' || !runSettings) return false;
+  if (didEngineConfigChange(runSettings, currentSettings)) return false;
+  if (
+    runSettings.codeBlockPolicy !== currentSettings.codeBlockPolicy ||
+    runSettings.language !== currentSettings.language
+  ) {
+    return false;
+  }
+  if (snapshot.routingMode !== currentSettings.routingMode) return false;
+  if (currentSettings.routingMode === 'auto') {
+    return snapshot.activeEngine !== 'cloud-tts';
+  }
+  return snapshot.activeEngine !== null && snapshot.activeEngine === currentSettings.routingMode;
+}
+
 export function withNotice(
   snapshot: PlaybackSnapshot,
   notice: ActiveNotice | null,
@@ -336,8 +389,11 @@ export function formatEngineStatusLine(
   const modeLabel = m.routingModes[snapshot.routingMode] ?? m.routingModes.auto;
   const phase = m.statusPhase[snapshot.status];
 
-  if (!snapshot.activeEngine || snapshot.status === 'idle') {
+  if (snapshot.status === 'idle') {
     return m.runtime.idleStatusHint(modeLabel);
+  }
+  if (!snapshot.activeEngine) {
+    return m.runtime.fixedStatusLine(modeLabel, '', phase);
   }
 
   const engineLabel = m.engineShort[snapshot.activeEngine];
