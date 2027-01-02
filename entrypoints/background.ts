@@ -6,6 +6,7 @@ import {
 import { buildSpeechChunks } from '../src/extractor/speech-preprocessor';
 import { getMessages, resolveUiLocale } from '../src/shared/i18n';
 import {
+  getCloudTtsStatusBadge,
   applyModelStatusToSnapshot,
   applyProgressTransition,
   canResumePausedPlayback,
@@ -936,8 +937,8 @@ export default defineBackground(() => {
             if (engineChanged && session.snapshot.notice?.kind === 'warning') {
               const cloudJustConfigured =
                 settings.routingMode === 'cloud-tts' &&
-                Boolean(settings.cloudTts.apiKey.trim()) &&
-                !prev.cloudTts.apiKey.trim();
+                getCloudTtsStatusBadge(settings.cloudTts).ready &&
+                !getCloudTtsStatusBadge(prev.cloudTts).ready;
               session.snapshot = withNotice(
                 session.snapshot,
                 cloudJustConfigured

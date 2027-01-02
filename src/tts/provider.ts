@@ -1,3 +1,4 @@
+import { needsAgreement } from '../shared/endpoint';
 import { getMessages, resolveUiLocale } from '../shared/i18n';
 import type {
   LocalModelStatus,
@@ -119,7 +120,9 @@ export class TtsRouter {
             : settings.routingMode === 'sidecar'
               ? m.runtime.routerLocalOffline
               : settings.routingMode === 'cloud-tts'
-                ? m.runtime.routerCloudIncomplete
+                ? needsAgreement(settings.cloudTts)
+                  ? m.runtime.routerCloudAgreement
+                  : m.runtime.routerCloudIncomplete
                 : m.runtime.routerEngineNotReady(
                     selected ? (m.engineFriendly[selected.id] ?? selected.label) : settings.routingMode,
                   ),

@@ -1,4 +1,5 @@
-import { pickLocaleText } from '../shared/i18n';
+import { assertMaySendText, isUnencrypted } from '../shared/endpoint';
+import { getMessages, pickLocaleText } from '../shared/i18n';
 import { formatErrorReason } from '../shared/state-transitions';
 import type {
   BlockRefinement,
@@ -541,6 +542,7 @@ async function promptOpenAiCompatible(
       pickLocaleText(locale, '请先填写 AI 精筛接口地址', 'Enter the AI Filter Endpoint URL first'),
     );
   }
+  assertMaySendText(config, locale);
   const model = config.model.trim();
   if (!model) {
     throw new Error(
@@ -699,6 +701,9 @@ export async function testLlmConnection(
       ),
       latencyMs: 0,
     };
+  }
+  if (isUnencrypted(baseUrl)) {
+    return { ok: false, message: getMessages(locale).runtime.unencryptedAddress, latencyMs: 0 };
   }
 
   const controller = new AbortController();

@@ -109,6 +109,8 @@ export interface CloudTtsConfig {
   presetId: CloudTtsPresetId;
   protocol: CloudTtsProtocol;
   baseUrl: string;
+  /** See `TextDestination` in `endpoint.ts` */
+  agreedHost: string;
   model: string;
   voice: string;
   apiKey: string;
@@ -134,6 +136,8 @@ export interface LlmConfig {
   provider: LlmProviderId;
   presetId?: LlmPresetId;
   baseUrl: string;
+  /** See `TextDestination` in `endpoint.ts` */
+  agreedHost: string;
   model: string;
   apiKey: string;
 }

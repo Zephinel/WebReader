@@ -1,3 +1,4 @@
+import { hasAgreedToSend, isUnencrypted } from './endpoint';
 import { getMessages, MESSAGES } from './i18n';
 import type {
   ActiveNotice,
@@ -56,16 +57,17 @@ export function getCloudTtsStatusBadge(
   label: string;
 } {
   const m = getMessages(locale).settings;
-  if (!config.baseUrl.trim() || !config.model.trim()) {
+  const hasKey = config.apiKey.trim().length > 0;
+  if (
+    !config.baseUrl.trim() ||
+    isUnencrypted(config.baseUrl) ||
+    !config.model.trim() ||
+    (!hasKey && config.presetId !== 'custom')
+  ) {
     return { ready: false, label: m.cloudBadgePending };
   }
-  if (config.apiKey.trim().length > 0) {
-    return { ready: true, label: m.cloudBadgeKeySet };
-  }
-  if (config.presetId === 'custom') {
-    return { ready: true, label: m.cloudBadgeConfigured };
-  }
-  return { ready: false, label: m.cloudBadgePending };
+  if (!hasAgreedToSend(config)) return { ready: false, label: m.cloudBadgeAgreement };
+  return { ready: true, label: hasKey ? m.cloudBadgeKeySet : m.cloudBadgeConfigured };
 }
 
 /**

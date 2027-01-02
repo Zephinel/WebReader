@@ -1,3 +1,4 @@
+import { assertMaySendText, getHost, hasAgreedToSend, isUnencrypted } from '../shared/endpoint';
 import { resolveCloudTtsPreset } from '../shared/catalog';
 import { pickLocaleText } from '../shared/i18n';
 import type { CloudTtsConfig, SpeechChunk, UiLocale } from '../shared/types';
@@ -109,7 +110,7 @@ export class CloudTtsProvider implements TtsProvider {
     const cfg = this.getConfig();
     if (!cfg.baseUrl.trim() || !cfg.model.trim()) return false;
     if (!cfg.apiKey.trim() && cfg.presetId !== 'custom') return false;
-    return true;
+    return !isUnencrypted(cfg.baseUrl) && hasAgreedToSend(cfg);
   }
 
   async synthesize(chunk: SpeechChunk, opts: SynthesizeOptions): Promise<AudioPayload> {
@@ -130,6 +131,8 @@ export class CloudTtsProvider implements TtsProvider {
         pickLocaleText(locale, '请先填写云端 TTS API Key', 'Enter your Cloud TTS API Key first'),
       );
     }
+
+    assertMaySendText(cfg, locale);
 
     switch (cfg.protocol) {
       case 'dashscope-multimodal':
@@ -303,7 +306,8 @@ export class CloudTtsProvider implements TtsProvider {
 
     const audioUrl = data.output?.audio?.url;
     if (typeof audioUrl === 'string' && audioUrl.trim().length > 0) {
-      const audioRes = await this.fetchImpl(audioUrl, {
+      // DashScope names the audio file with `http://`. The same file is served over HTTPS (D-21).
+      const audioRes = await this.fetchImpl(audioUrl.trim().replace(/^http:/i, 'https:'), {
         method: 'GET',
         signal: opts.signal,
       });
@@ -445,7 +449,9 @@ export async function testCloudTtsConnection(
   const timer = setTimeout(() => controller.abort(), 18_000);
 
   try {
-    const provider = new CloudTtsProvider(() => effectiveConfig, fetchImpl);
+    // The test sends only the sample below and no page text, so it needs no agreement (D-20).
+    const testConfig = { ...effectiveConfig, agreedHost: getHost(effectiveConfig.baseUrl) };
+    const provider = new CloudTtsProvider(() => testConfig, fetchImpl);
     const sampleChunk: SpeechChunk = {
       index: 0,
       blockId: 'sample',

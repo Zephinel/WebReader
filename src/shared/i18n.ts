@@ -151,6 +151,10 @@ export interface UiMessages {
     cloudBadgePending: string;
     cloudBadgeKeySet: string;
     cloudBadgeConfigured: string;
+    cloudBadgeAgreement: string;
+    agree: string;
+    cloudTtsAgreement: (destination: string) => string;
+    aiFilterAgreement: (destination: string) => string;
 
     sectionLocalPreset: string;
     sectionCloudConfig: string;
@@ -276,6 +280,9 @@ export interface UiMessages {
     routerSystemVoiceUnsupported: string;
     routerLocalOffline: string;
     routerCloudIncomplete: string;
+    routerCloudAgreement: string;
+    unencryptedAddress: string;
+    agreementMissing: string;
     routerEngineNotReady: (label: string) => string;
 
     codePlaceholderSpeech: string;
@@ -418,6 +425,10 @@ export const MESSAGES: Record<UiLocale, UiMessages> = {
       cloudBadgePending: '待配置',
       cloudBadgeKeySet: '已填 Key',
       cloudBadgeConfigured: '已配置',
+      cloudBadgeAgreement: '待同意',
+      agree: '同意',
+      cloudTtsAgreement: (destination) => `朗读时，网页正文会发送给${destination}。`,
+      aiFilterAgreement: (destination) => `AI 精筛时，网页的标题、网址和正文会发送给${destination}。`,
 
       sectionLocalPreset: '本机模型预设',
       sectionCloudConfig: '云端 TTS 配置',
@@ -555,6 +566,10 @@ export const MESSAGES: Record<UiLocale, UiMessages> = {
       routerSystemVoiceUnsupported: '当前浏览器不支持系统语音朗读',
       routerLocalOffline: '本机加速未连接，已改用系统语音',
       routerCloudIncomplete: '云端 TTS 未配置完整，已改用系统语音',
+      routerCloudAgreement: '你还没有同意把正文发送给云端 TTS，已改用系统语音。可在「设置」中同意',
+      unencryptedAddress:
+        '用 http:// 连接别的电脑不加密，别人可能看到正文和 API Key，所以不会发送。请改用 https:// 或本机地址',
+      agreementMissing: '请先在「设置」中同意把网页内容发送给这个服务商',
       routerEngineNotReady: (label) => `${label} 尚未就绪，已改用系统语音`,
 
       codePlaceholderSpeech: '此处有一段代码示例，已跳过。',
@@ -696,6 +711,11 @@ export const MESSAGES: Record<UiLocale, UiMessages> = {
       cloudBadgePending: 'Not set',
       cloudBadgeKeySet: 'Key set',
       cloudBadgeConfigured: 'Configured',
+      cloudBadgeAgreement: 'Agreement needed',
+      agree: 'Agree',
+      cloudTtsAgreement: (destination) => `When you listen to a page, its text is sent to ${destination}.`,
+      aiFilterAgreement: (destination) =>
+        `When you use AI Filter, the title, address and text of the page are sent to ${destination}.`,
 
       sectionLocalPreset: 'Local Model Preset',
       sectionCloudConfig: 'Cloud TTS Setup',
@@ -836,6 +856,11 @@ export const MESSAGES: Record<UiLocale, UiMessages> = {
       routerSystemVoiceUnsupported: 'This browser does not support System Voice playback',
       routerLocalOffline: 'Local Acceleration is offline. Using System Voice',
       routerCloudIncomplete: 'Cloud TTS setup is incomplete. Using System Voice',
+      routerCloudAgreement:
+        'You have not agreed to send page text to Cloud TTS. Using System Voice. You can agree in Settings',
+      unencryptedAddress:
+        'Nothing is sent to another computer over http://, because others could read the page text and your API Key on the way. Use https:// or an address on this computer',
+      agreementMissing: 'Agree in Settings to send page content to this provider first',
       routerEngineNotReady: (label) => `${label} is not ready yet. Using System Voice`,
 
       codePlaceholderSpeech: 'Code example omitted.',

@@ -1,3 +1,4 @@
+import { isOnThisComputer } from '../shared/endpoint';
 import { pickLocaleText } from '../shared/i18n';
 import { formatErrorReason } from '../shared/state-transitions';
 import type { SidecarConfig, SpeechChunk, UiLocale } from '../shared/types';
@@ -5,15 +6,6 @@ import type { AudioPayload, SynthesizeOptions, TtsProvider } from './provider';
 
 function normalizeBaseUrl(raw: string): string {
   return raw.trim().replace(/\/+$/, '');
-}
-
-/** Whether `baseUrl` leads to this computer, read as `fetch` reads it: page text may not go anywhere else (D-18). */
-function isOnThisComputer(baseUrl: string): boolean {
-  try {
-    return ['localhost', '127.0.0.1', '[::1]'].includes(new URL(baseUrl).hostname);
-  } catch {
-    return false;
-  }
 }
 
 function notOnThisComputerMessage(locale: UiLocale): string {

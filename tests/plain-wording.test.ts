@@ -272,7 +272,13 @@ describe('plain-wording UI vocabulary and edge-rendering guardrails', () => {
       ready: false,
       label: '待配置',
     });
-    expect(getCloudTtsStatusBadge({ ...DEFAULT_CLOUD_TTS_CONFIG, apiKey: 'sk-test' })).toEqual({
+    expect(
+      getCloudTtsStatusBadge({
+        ...DEFAULT_CLOUD_TTS_CONFIG,
+        agreedHost: 'dashscope.aliyuncs.com',
+        apiKey: 'sk-test',
+      }),
+    ).toEqual({
       ready: true,
       label: '已填 Key',
     });
@@ -299,6 +305,7 @@ describe('plain-wording UI vocabulary and edge-rendering guardrails', () => {
         ...DEFAULT_CLOUD_TTS_CONFIG,
         presetId: 'custom',
         baseUrl: 'https://tts.example.com/v1/audio/speech',
+        agreedHost: 'tts.example.com',
         model: 'my-tts',
         apiKey: '',
       }),

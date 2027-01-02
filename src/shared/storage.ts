@@ -93,6 +93,7 @@ export const DEFAULT_CLOUD_TTS_CONFIG: CloudTtsConfig = {
   presetId: 'dashscope-cn',
   protocol: 'dashscope-multimodal',
   baseUrl: 'https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation',
+  agreedHost: '',
   model: 'qwen3-tts-flash',
   voice: 'Cherry',
   apiKey: '',
@@ -117,6 +118,7 @@ export const DEFAULT_LLM_CONFIG: LlmConfig = {
   rewriteComplexBlocks: true,
   provider: 'chrome-ai',
   baseUrl: OLLAMA_LLM_PRESET.baseUrl,
+  agreedHost: '',
   model: OLLAMA_LLM_PRESET.model,
   apiKey: '',
 };

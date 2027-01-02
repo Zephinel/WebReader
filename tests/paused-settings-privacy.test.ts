@@ -315,6 +315,7 @@ describe('paused settings privacy regression', () => {
     sidecar: { ...DEFAULT_SETTINGS.sidecar, enabled: false },
     cloudTts: {
       ...DEFAULT_CLOUD_TTS_CONFIG,
+      agreedHost: 'dashscope.aliyuncs.com',
       apiKey: 'sk-secret-key',
     },
   };

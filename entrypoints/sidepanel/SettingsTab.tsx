@@ -16,6 +16,12 @@ import {
   SIDECAR_KOKORO_VOICES,
   SIDECAR_QWEN3_VOICES,
 } from '../../src/shared/catalog';
+import {
+  describeDestination,
+  getHost,
+  isUnencrypted,
+  needsAgreement,
+} from '../../src/shared/endpoint';
 import { getMessages } from '../../src/shared/i18n';
 import {
   getCloudModelInfo,
@@ -54,6 +60,8 @@ import type { SidecarHealthResult } from '../../src/tts/openai-sidecar-provider'
 import { AgentLoader } from '../../src/ui/AgentLoader';
 import type { AgentLoaderState } from '../../src/ui/agent-loader-engine';
 import { InfoTooltip } from '../../src/ui/InfoTooltip';
+import { SendAgreement } from './SendAgreement';
+import { UnencryptedAddress } from './UnencryptedAddress';
 
 const QUICK_RATES = [1.0, 1.25, 1.5, 1.75] as const;
 const CUSTOM_MODEL_SENTINEL = '__custom__';
@@ -358,6 +366,21 @@ export function SettingsTab(props: SettingsTabProps) {
     } finally {
       setTestingCloudTts(false);
     }
+  };
+
+  // While an address is being typed it is not finished, so the picture waits until the field is left.
+  const [editingAddress, setEditingAddress] = createSignal(false);
+
+  const agreeToCloudTts = () => {
+    const cfg = settings().cloudTts;
+    void ensureRemoteOriginPermission(cfg.baseUrl, activeCloudTtsPreset().permissionOrigins);
+    void props.onPatchSettings({ cloudTts: { ...cfg, agreedHost: getHost(cfg.baseUrl) } });
+  };
+
+  const agreeToAiFilter = () => {
+    const cfg = settings().llm;
+    void ensureRemoteOriginPermission(cfg.baseUrl);
+    void props.onPatchSettings({ llm: { ...cfg, agreedHost: getHost(cfg.baseUrl) } });
   };
 
   const setPlaybackRate = (rate: number) => {
@@ -953,9 +976,27 @@ export function SettingsTab(props: SettingsTabProps) {
                         cloudTts: { ...settings().cloudTts, baseUrl: e.currentTarget.value },
                       })
                     }
+                    onFocus={() => setEditingAddress(true)}
+                    onBlur={() => setEditingAddress(false)}
                     class={FIELD_CLASS}
                   />
                 </label>
+                <Show when={!editingAddress() && isUnencrypted(settings().cloudTts.baseUrl)}>
+                  <UnencryptedAddress text={m().runtime.unencryptedAddress} />
+                </Show>
+              </Show>
+
+              <Show when={!editingAddress() && needsAgreement(settings().cloudTts)}>
+                <SendAgreement
+                  text={m().settings.cloudTtsAgreement(
+                    describeDestination(
+                      activeCloudTtsPreset().id === 'custom' ? null : activeCloudTtsText().label,
+                      settings().cloudTts.baseUrl,
+                    ),
+                  )}
+                  action={m().settings.agree}
+                  onAgree={agreeToCloudTts}
+                />
               </Show>
 
               <label class="flex flex-col gap-1.5">
@@ -1659,9 +1700,29 @@ export function SettingsTab(props: SettingsTabProps) {
                         })
                       }
                       placeholder="https://api.example.com/v1"
+                      onFocus={() => setEditingAddress(true)}
+                      onBlur={() => setEditingAddress(false)}
                       class={FIELD_CLASS}
                     />
                   </label>
+                  <Show when={!editingAddress() && isUnencrypted(settings().llm.baseUrl)}>
+                    <UnencryptedAddress text={m().runtime.unencryptedAddress} />
+                  </Show>
+                </Show>
+
+                <Show when={!editingAddress() && needsAgreement(settings().llm)}>
+                  <SendAgreement
+                    text={m().settings.aiFilterAgreement(
+                      describeDestination(
+                        activeLlmPreset().id === 'custom'
+                          ? null
+                          : getLlmPresetLabel(activeLlmPreset(), props.locale),
+                        settings().llm.baseUrl,
+                      ),
+                    )}
+                    action={m().settings.agree}
+                    onAgree={agreeToAiFilter}
+                  />
                 </Show>
 
                 <Show

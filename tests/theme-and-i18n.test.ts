@@ -115,7 +115,10 @@ describe('theme and i18n', () => {
       getCloudTtsStatusBadge({ ...DEFAULT_CLOUD_TTS_CONFIG, apiKey: '' }, 'en'),
     ).toEqual({ ready: false, label: 'Not set' });
     expect(
-      getCloudTtsStatusBadge({ ...DEFAULT_CLOUD_TTS_CONFIG, apiKey: 'sk-123' }, 'en'),
+      getCloudTtsStatusBadge(
+        { ...DEFAULT_CLOUD_TTS_CONFIG, agreedHost: 'dashscope.aliyuncs.com', apiKey: 'sk-123' },
+        'en',
+      ),
     ).toEqual({ ready: true, label: 'Key set' });
 
     expect(formatErrorReason(new DOMException('aborted', 'AbortError'), undefined, 'en')).toBe(

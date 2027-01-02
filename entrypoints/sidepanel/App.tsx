@@ -1,4 +1,6 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, onSettled, Show } from 'solid-js';
+import { getLlmPresetLabel, resolveLlmPreset } from '../../src/shared/catalog';
+import { describeDestination, getHost, needsAgreement } from '../../src/shared/endpoint';
 import { getMessages, resolveUiLocale } from '../../src/shared/i18n';
 import {
   createEmptySnapshot,
@@ -19,6 +21,7 @@ import {
   subscribeSystemTheme,
 } from '../../src/shared/theme';
 import { EmptyArticle } from './EmptyArticle';
+import { SendAgreement } from './SendAgreement';
 import type {
   ActiveNotice,
   LocalModelStatusMap,
@@ -278,6 +281,16 @@ export function App() {
     }
   };
 
+  const [askAiAgreement, setAskAiAgreement] = createSignal(false);
+
+  const agreeToAiFilter = async () => {
+    const cfg = settings().llm;
+    setAskAiAgreement(false);
+    const granted = await ensureRemoteOriginPermission(cfg.baseUrl);
+    await patchSettings({ llm: { ...cfg, agreedHost: getHost(cfg.baseUrl) } });
+    if (granted) await triggerAiRefine();
+  };
+
   const triggerAiRefine = async () => {
     const cfg = settings().llm;
     const doc = snapshot().document;
@@ -319,6 +332,10 @@ export function App() {
       return;
     }
 
+    if (needsAgreement(cfg)) {
+      setAskAiAgreement(true);
+      return;
+    }
     if (cfg.provider === 'openai-compatible') {
       const granted = await ensureRemoteOriginPermission(cfg.baseUrl);
       if (!granted) return;
@@ -836,6 +853,23 @@ export function App() {
             </Show>
           </div>
         </div>
+
+        <Show when={askAiAgreement() && currentDoc() && needsAgreement(settings().llm)}>
+          <div class="border-b border-stone-200 px-4 py-3 dark:border-zinc-800">
+            <SendAgreement
+              text={m().settings.aiFilterAgreement(
+                describeDestination(
+                  resolveLlmPreset(settings().llm).id === 'custom'
+                    ? null
+                    : getLlmPresetLabel(resolveLlmPreset(settings().llm), locale()),
+                  settings().llm.baseUrl,
+                ),
+              )}
+              action={m().settings.agree}
+              onAgree={() => void agreeToAiFilter()}
+            />
+          </div>
+        </Show>
 
         <main class="flex-1 space-y-1 overflow-y-auto px-4 py-4">
           <Show

@@ -25,14 +25,14 @@ describe('CloudTtsProvider', () => {
           JSON.stringify({
             output: {
               audio: {
-                url: 'https://dashscope-result-bj.oss-cn-beijing.aliyuncs.com/demo.wav',
+                url: 'http://dashscope-result-bj.oss-cn-beijing.aliyuncs.com/demo.wav',
               },
             },
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } },
         );
       }
-      if (url.includes('oss-cn-beijing.aliyuncs.com/demo.wav')) {
+      if (url === 'https://dashscope-result-bj.oss-cn-beijing.aliyuncs.com/demo.wav') {
         return new Response(audioBytes, { status: 200, headers: { 'Content-Type': 'audio/wav' } });
       }
       throw new Error(`Unexpected URL: ${url}`);
@@ -40,6 +40,7 @@ describe('CloudTtsProvider', () => {
 
     const cfg: CloudTtsConfig = {
       ...DEFAULT_CLOUD_TTS_CONFIG,
+      agreedHost: 'dashscope.aliyuncs.com',
       apiKey: 'sk-dashscope-test',
     };
     const provider = new CloudTtsProvider(() => cfg, fetchMock);
@@ -114,6 +115,7 @@ describe('CloudTtsProvider', () => {
       presetId: 'siliconflow',
       protocol: 'openai-speech',
       baseUrl: 'https://api.siliconflow.cn/v1/audio/speech',
+      agreedHost: 'api.siliconflow.cn',
       model: 'FunAudioLLM/CosyVoice2-0.5B',
       voice: 'anna',
       apiKey: 'sk-sf-test',
@@ -141,6 +143,7 @@ describe('CloudTtsProvider', () => {
       presetId: 'stepfun',
       protocol: 'openai-speech',
       baseUrl: 'https://api.stepfun.com/v1/audio/speech',
+      agreedHost: 'api.stepfun.com',
       model: 'stepaudio-3-tts',
       voice: 'nuanxinlizi',
       apiKey: 'sk-step-test',
@@ -165,6 +168,7 @@ describe('CloudTtsProvider', () => {
       presetId: 'deepinfra',
       protocol: 'openai-speech',
       baseUrl: 'https://api.deepinfra.com/v1/openai/audio/speech',
+      agreedHost: 'api.deepinfra.com',
       model: 'Qwen/Qwen3-TTS',
       voice: 'Vivian',
       apiKey: 'sk-di-test',
@@ -203,6 +207,7 @@ describe('CloudTtsProvider', () => {
       presetId: 'fish-audio',
       protocol: 'fish-tts',
       baseUrl: 'https://api.fish.audio/v1/tts',
+      agreedHost: 'api.fish.audio',
       model: 's3-pro',
       voice: 'ref_voice_123',
       apiKey: 'sk-fish-test',
@@ -249,6 +254,7 @@ describe('CloudTtsProvider', () => {
         presetId: 'deepinfra',
         protocol: 'openai-speech',
         baseUrl: 'https://api.deepinfra.com/v1/openai/audio/speech',
+        agreedHost: '',
         model: 'hexgrad/Kokoro-82M',
         voice: 'zf_xiaoxiao',
         apiKey: 'sk-di-test',
